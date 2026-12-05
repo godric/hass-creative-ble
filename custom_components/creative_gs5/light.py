@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import protocol as p
-from .coordinator import GS5ConfigEntry
+from .coordinator import GS5ConfigEntry, GS5Coordinator
 from .entity import GS5Entity
 
 PARALLEL_UPDATES = 1
@@ -25,7 +25,12 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     if coordinator.data.has(p.Feature.LED):
-        async_add_entities([GS5Lighting(coordinator, "lighting")])
+        async_add_entities(
+            [
+                GS5Lighting(coordinator, "lighting"),
+                *(GS5ColorSlot(coordinator, i) for i in range(p.LED_STATIC_SLOTS)),
+            ]
+        )
 
 
 def _effect(preset: int) -> str:
@@ -100,3 +105,62 @@ class GS5Lighting(GS5Entity, LightEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_execute(p.set_led_on(False), p.get_led(p.Led.GET_ON))
+
+
+class GS5ColorSlot(GS5Entity, LightEntity):
+    """One colour of the active preset: a segment of the bar in static mode, else a palette entry.
+
+    Brightness is the colour's own intensity (the bar has one overall brightness, on the
+    Lighting entity), and off paints the slot black.
+    """
+
+    _attr_color_mode = ColorMode.RGB
+    _attr_supported_color_modes = {ColorMode.RGB}
+
+    def __init__(self, coordinator: GS5Coordinator, index: int) -> None:
+        super().__init__(coordinator, f"color_{index + 1}")
+        self._index = index
+        self._attr_translation_key = "color"
+        self._attr_translation_placeholders = {"index": str(index + 1)}
+
+    @property
+    def _color(self) -> tuple[int, int, int] | None:
+        colors = self.state_data.led_colors
+        return colors[self._index] if self._index < len(colors) else None
+
+    @property
+    def available(self) -> bool:
+        # Chasers has 1 colour, peak meter 5, colour cycle and aurora none.
+        return super().available and self._color is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        return None if self._color is None else any(self._color)
+
+    @property
+    def brightness(self) -> int | None:
+        return None if self._color is None else max(self._color)
+
+    @property
+    def rgb_color(self) -> tuple[int, int, int] | None:
+        if not (color := self._color) or not any(color):
+            return None
+        peak = max(color)
+        return tuple(round(c * 255 / peak) for c in color)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        rgb = kwargs.get(ATTR_RGB_COLOR) or self.rgb_color or (255, 255, 255)
+        brightness = kwargs.get(ATTR_BRIGHTNESS) or self.brightness or 255
+        peak = max(rgb) or 255
+        await self._paint(tuple(round(c * brightness / peak) for c in rgb))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._paint((0, 0, 0))
+
+    async def _paint(self, color: tuple[int, int, int]) -> None:
+        preset = self.state_data.led_preset
+        colors = list(self.state_data.led_colors)
+        if not preset or self._index >= len(colors):
+            return
+        colors[self._index] = color
+        await self.coordinator.async_execute(p.set_led_colors(preset, colors), read_led_preset=True)

@@ -100,8 +100,17 @@ LED_MODES = {
 }
 # Modes whose look comes from a colour list; colour cycle and aurora use a fixed palette.
 LED_COLOR_MODES = {3, 4, 7, 9, 10, 11}
-# Colour slots per preset in static mode, one per zone of the bar.
+# Colour slots per preset in static mode, one per segment of the bar (7, per the app).
 LED_STATIC_SLOTS = 7
+# Modes with an animation speed / direction, from the presets of a real bar. Morph is a
+# guess for speed; reads are optional, so a wrong guess only hides the entity.
+LED_SPEED_MODES = {1, 4, 7, 8, 9, 11}
+LED_DIRECTION_MODES = {4, 11}
+# The animation periods (ms) the bar accepts, slowest first; it rounds anything else down
+# to one of these.
+LED_SPEEDS = (6000, 4000, 2500, 1333, 750, 375, 250)
+# `<dir> <bounce>`; the app's codes 3/4 are clockwise/upward on other devices.
+LED_DIRECTIONS = {"left_to_right": (1, 0), "right_to_left": (2, 0), "bounce": (1, 1)}
 
 
 class LedParam(IntEnum):
@@ -202,9 +211,42 @@ def set_led_preset_mode(preset: int, mode: int) -> Request:
     return _set(Cmd.LED, Led.SET_PRESET_MODE, bytes([preset, mode]))
 
 
-def get_led_colors(preset: int) -> Request:
-    request = _get(Cmd.LED, Led.GET_PARAM, bytes([preset, LedParam.COLORS]))
+def get_led_param(preset: int, param: LedParam) -> Request:
+    request = _get(Cmd.LED, Led.GET_PARAM, bytes([preset, param]))
     return Request(request.data, request.reply, optional=True)
+
+
+def get_led_colors(preset: int) -> Request:
+    return get_led_param(preset, LedParam.COLORS)
+
+
+def led_speed_level(period_ms: int) -> int:
+    """1 (slowest) to 7 (fastest), for the period closest to period_ms."""
+    closest = min(LED_SPEEDS, key=lambda speed: abs(speed - period_ms))
+    return LED_SPEEDS.index(closest) + 1
+
+
+def set_led_speed(preset: int, period_ms: int) -> Request:
+    period_ms = max(min(LED_SPEEDS), min(max(LED_SPEEDS), period_ms))
+    return _set(
+        Cmd.LED, Led.SET_PARAM, bytes([preset, LedParam.SPEED]) + struct.pack("<H", period_ms)
+    )
+
+
+def set_led_direction(preset: int, direction: str) -> Request:
+    return _set(
+        Cmd.LED, Led.SET_PARAM, bytes([preset, LedParam.DIRECTION, *LED_DIRECTIONS[direction]])
+    )
+
+
+def led_preset_param_queries(preset: int, mode: int | None) -> list[Request]:
+    """Reads for the parameters the preset's mode has."""
+    params = (
+        (LedParam.COLORS, LED_COLOR_MODES),
+        (LedParam.SPEED, LED_SPEED_MODES),
+        (LedParam.DIRECTION, LED_DIRECTION_MODES),
+    )
+    return [get_led_param(preset, param) for param, modes in params if mode in modes]
 
 
 def set_led_colors(preset: int, colors: list[RGB]) -> Request:
@@ -279,6 +321,8 @@ class GS5State:
     led_preset_count: int | None = None
     led_preset_modes: dict[int, int] = field(default_factory=dict)
     led_preset_colors: dict[int, list[RGB]] = field(default_factory=dict)
+    led_preset_speeds: dict[int, int] = field(default_factory=dict)
+    led_preset_directions: dict[int, str] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -295,6 +339,19 @@ class GS5State:
     @property
     def led_colors(self) -> list[RGB]:
         return self.led_preset_colors.get(self.led_preset or 0, [])
+
+    @property
+    def led_speed(self) -> int | None:
+        return self.led_preset_speeds.get(self.led_preset or 0)
+
+    @property
+    def led_direction(self) -> str | None:
+        return self.led_preset_directions.get(self.led_preset or 0)
+
+    def forget_led_params(self, preset: int) -> None:
+        """Drop a preset's parameters before re-reading them: a new mode may lack some."""
+        for params in (self.led_preset_colors, self.led_preset_speeds, self.led_preset_directions):
+            params.pop(preset, None)
 
     def apply(self, cmd: int, payload: bytes) -> bool:
         """Update from a reply or an unsolicited notification. True if anything changed."""
@@ -320,11 +377,8 @@ class GS5State:
                 self.led_preset = p[1]
             elif sub == Led.GET_PRESET_MODE:
                 self.led_preset_modes[p[1]] = p[2]
-            elif sub == Led.GET_PARAM and p[2] == LedParam.COLORS:
-                # `2C <preset> 01 01 [A B G R]...`
-                self.led_preset_colors[p[1]] = [
-                    (p[i + 3], p[i + 2], p[i + 1]) for i in range(4, len(p) - 3, 4)
-                ]
+            elif sub == Led.GET_PARAM:
+                self._apply_led_param(p[1], p[2], p[3:])
         elif cmd == Cmd.SUPER_WIDE:
             sub = p[0]
             if sub == SuperWide.GET_ON:
@@ -340,3 +394,17 @@ class GS5State:
                 self.outputs = [struct.unpack_from("<I", p, i)[0] for i in range(2, len(p) - 3, 4)]
         elif cmd == Cmd.DISPLAY and p[0] == Display.GET:
             self.display_on = bool(p[1])
+
+    def _apply_led_param(self, preset: int, param: int, data: bytes) -> None:
+        """`2C <preset> <param> <data>`."""
+        if param == LedParam.COLORS:  # `01 [A B G R]...`
+            self.led_preset_colors[preset] = [
+                (data[i + 3], data[i + 2], data[i + 1]) for i in range(1, len(data) - 3, 4)
+            ]
+        elif param == LedParam.SPEED:
+            (self.led_preset_speeds[preset],) = struct.unpack_from("<H", data)
+        elif param == LedParam.DIRECTION:
+            direction, bounce = data[0], data[1]
+            self.led_preset_directions[preset] = (
+                "bounce" if bounce else "right_to_left" if direction == 2 else "left_to_right"
+            )

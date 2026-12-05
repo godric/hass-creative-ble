@@ -10,18 +10,23 @@ supported by Creative.
 |---|---|
 | Light: Lighting | RGB lighting on/off, brightness, colour, and the bar's six stored presets as effects |
 | Select: Lighting mode | The active preset's animation: static, wave, chasers, glowing, peak meter, morph, aurora, colour cycle |
+| Light: Colour 1–7 | Each colour of the active preset: the bar's 7 segments in static mode, the animation's palette otherwise |
+| Number: Animation speed | 1 (slowest, 6 s per cycle) to 7 (fastest, 0.25 s), for modes that animate |
+| Select: Animation direction | Left to right, right to left, or bounce (chasers and wave) |
 | Switch: Super Wide | Super Wide on/off |
 | Select: Super Wide mode | Near field / far field (selecting one also turns Super Wide on) |
 | Select: Output | Speakers / headphones |
 | Switch: Display | The front display on/off |
 
 Lighting changes apply to the active preset and are saved in it, like in the Creative app.
-Picking a colour paints all of the preset's colour slots; if its mode has a fixed palette
-(colour cycle, aurora), the preset switches to static first. Changing the mode resets the
-preset's colours to that mode's defaults.
+Picking a colour on *Lighting* paints all of the preset's colour slots; if its mode has a fixed
+palette (colour cycle, aurora), the preset switches to static first. *Colour N* changes one
+slot; turning it off paints it black. Slots the mode doesn't have (chasers has 1, peak meter 5,
+colour cycle and aurora none) show as unavailable, as do speed and direction for modes without
+them. Changing the mode resets the preset's colours to that mode's defaults.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
-switching, power, per-zone colours, and animation speed.
+switching, power, and the beat-reaction settings.
 
 ## Requirements
 

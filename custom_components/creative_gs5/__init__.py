@@ -10,7 +10,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .coordinator import GS5ConfigEntry, GS5Coordinator
 from .device import GS5Device
 
-PLATFORMS = [Platform.LIGHT, Platform.SELECT, Platform.SWITCH]
+PLATFORMS = [Platform.LIGHT, Platform.NUMBER, Platform.SELECT, Platform.SWITCH]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GS5ConfigEntry) -> bool:

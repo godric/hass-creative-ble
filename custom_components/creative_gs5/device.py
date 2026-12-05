@@ -11,7 +11,6 @@ from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from .protocol import (
-    LED_COLOR_MODES,
     NOTIFY_UUID,
     STATE_QUERIES,
     WRITE_UUID,
@@ -21,8 +20,8 @@ from .protocol import (
     ProtocolError,
     ReplyKey,
     Request,
-    get_led_colors,
     get_led_preset_mode,
+    led_preset_param_queries,
     parse,
     reply_key,
 )
@@ -63,7 +62,7 @@ class GS5Device:
     async def execute(self, *requests: Request, read_led_preset: bool = False) -> None:
         """Send requests in order, waiting for each reply, then report state once.
 
-        With read_led_preset, finish by reading the active preset's mode and colours.
+        With read_led_preset, finish by reading the active preset's mode and parameters.
         """
         self._quiet = True
         try:
@@ -71,8 +70,9 @@ class GS5Device:
                 await self._request(request)
             if read_led_preset and (preset := self.state.led_preset):
                 await self._request(get_led_preset_mode(preset))
-                if self.state.led_mode in LED_COLOR_MODES:
-                    await self._request(get_led_colors(preset))
+                self.state.forget_led_params(preset)
+                for query in led_preset_param_queries(preset, self.state.led_mode):
+                    await self._request(query)
         finally:
             self._quiet = False
         self._notify_state()

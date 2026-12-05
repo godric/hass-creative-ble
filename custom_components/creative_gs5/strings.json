@@ -21,6 +21,9 @@
     "light": {
       "lighting": {
         "name": "Lighting"
+      },
+      "color": {
+        "name": "Colour {index}"
       }
     },
     "switch": {
@@ -64,6 +67,19 @@
           "peak_meter": "Peak meter",
           "chasers": "Chasers"
         }
+      },
+      "animation_direction": {
+        "name": "Animation direction",
+        "state": {
+          "left_to_right": "Left to right",
+          "right_to_left": "Right to left",
+          "bounce": "Bounce"
+        }
+      }
+    },
+    "number": {
+      "animation_speed": {
+        "name": "Animation speed"
       }
     }
   }

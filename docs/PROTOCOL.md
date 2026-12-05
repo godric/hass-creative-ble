@@ -72,8 +72,11 @@ LED (0x2000), Super Wide (0x4000), output target (0x20000), display brightness (
     has one per zone of the bar). Colour cycle and aurora have none, and the bar doesn't
     answer a colour read for them.
   - 2: a second colour list, same layout (not seen on the GS5)
-  - 3: speed in ms, u16 (seen 4000)
-  - 4: direction `<dir> <bounce>`
+  - 3: animation period in ms, u16 ✅. The bar only has 7 steps, 6000, 4000, 2500, 1333,
+    750, 375 and 250 ms, and rounds anything else down to one of them. Chasers, aurora,
+    glowing, wave and colour cycle have it; static and peak meter don't.
+  - 4: direction `<dir> <bounce>` ✅: `01 00` left to right, `02 00` right to left, `01 01`
+    bounce (the app's codes 3/4 are clockwise/upward for other devices). Chasers and wave only.
   - 5: gradient
   - 9: beat reaction
 - Example, preset 1 static and solid red: `6A 3A 03 00 29 01 03`, then

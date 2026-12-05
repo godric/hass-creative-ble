@@ -22,6 +22,7 @@ async def async_setup_entry(
         entities.append(GS5Output(coordinator, "output"))
     if coordinator.data.has(p.Feature.LED):
         entities.append(GS5LightingMode(coordinator, "lighting_mode"))
+        entities.append(GS5AnimationDirection(coordinator, "animation_direction"))
     async_add_entities(entities)
 
 
@@ -76,3 +77,23 @@ class GS5LightingMode(GS5Entity, SelectEntity):
         await self.coordinator.async_execute(
             p.set_led_preset_mode(preset, mode), read_led_preset=True
         )
+
+
+class GS5AnimationDirection(GS5Entity, SelectEntity):
+    """Which way the active preset's animation runs (chasers and wave only)."""
+
+    _attr_options = list(p.LED_DIRECTIONS)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.state_data.led_direction is not None
+
+    @property
+    def current_option(self) -> str | None:
+        return self.state_data.led_direction
+
+    async def async_select_option(self, option: str) -> None:
+        if preset := self.state_data.led_preset:
+            await self.coordinator.async_execute(
+                p.set_led_direction(preset, option), read_led_preset=True
+            )

@@ -123,3 +123,33 @@ def test_led_colors_parse_as_abgr():
         (0, 255, 0),
         (255, 255, 0),
     ]
+
+
+def test_led_speed_and_direction():
+    # Same bytes used to restore preset 1 on the real bar.
+    assert p.set_led_speed(1, 4000).data == h("6a3a05002b0103a00f")
+    assert p.set_led_speed(1, 10).data == h("6a3a05002b0103fa00")  # clamped to 250 ms
+    # The bar's 7 steps, read back after setting 250…6000 ms on a real bar.
+    assert [p.led_speed_level(ms) for ms in p.LED_SPEEDS] == [1, 2, 3, 4, 5, 6, 7]
+    assert p.led_speed_level(1333) == 4  # the app's default
+    assert p.set_led_direction(1, "bounce").data == h("6a3a05002b01040101")
+    assert p.set_led_direction(5, "right_to_left").data == h("6a3a05002b05040200")
+
+    state = p.GS5State()
+    for reply in ["6a3a02002e01", "6a3a05002c0103a00f", "6a3a05002c01040101", "6a3a05002c05040100"]:
+        state.apply(*p.parse(h(reply)))
+    assert (state.led_speed, state.led_direction) == (4000, "bounce")
+    assert state.led_preset_directions[5] == "left_to_right"
+
+    state.forget_led_params(1)
+    assert (state.led_speed, state.led_direction) == (None, None)
+
+
+def test_param_queries_follow_the_mode():
+    def params(mode):
+        return [q.data[-1] for q in p.led_preset_param_queries(1, mode)]
+
+    assert params(11) == [1, 3, 4]  # chasers: colours, speed, direction
+    assert params(3) == [1]  # static: colours only
+    assert params(10) == [1]  # peak meter
+    assert params(8) == [3]  # aurora: speed only
