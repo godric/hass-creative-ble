@@ -346,9 +346,11 @@ class CreativeState:
     led_preset_colors: dict[int, list[RGB]] = field(default_factory=dict)
     led_preset_speeds: dict[int, int] = field(default_factory=dict)
     led_preset_directions: dict[int, str] = field(default_factory=dict)
-    # Last colours seen per preset, kept across modes without colours (aurora, colour cycle)
-    # so they can be put back. Only lives as long as this object.
+    # Last values seen per preset, kept across modes that lack them (aurora has no colours,
+    # static no speed) so they can be put back. Only live as long as this object.
     led_remembered_colors: dict[int, list[RGB]] = field(default_factory=dict)
+    led_remembered_speeds: dict[int, int] = field(default_factory=dict)
+    led_remembered_directions: dict[int, str] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -429,9 +431,10 @@ class CreativeState:
             if colors:
                 self.led_remembered_colors[preset] = colors
         elif param == LedParam.SPEED:
-            (self.led_preset_speeds[preset],) = struct.unpack_from("<H", data)
+            (speed,) = struct.unpack_from("<H", data)
+            self.led_preset_speeds[preset] = self.led_remembered_speeds[preset] = speed
         elif param == LedParam.DIRECTION:
-            direction, bounce = data[0], data[1]
-            self.led_preset_directions[preset] = (
-                "bounce" if bounce else "right_to_left" if direction == 2 else "left_to_right"
-            )
+            code, bounce = data[0], data[1]
+            direction = "bounce" if bounce else "right_to_left" if code == 2 else "left_to_right"
+            self.led_preset_directions[preset] = direction
+            self.led_remembered_directions[preset] = direction

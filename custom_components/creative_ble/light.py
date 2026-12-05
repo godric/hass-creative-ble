@@ -70,6 +70,10 @@ class CreativeLighting(CreativeEntity, LightEntity):
         await self.coordinator.async_run(self._turn_on(**kwargs))
 
     async def _turn_on(self, **kwargs: Any) -> None:
+        async with self.coordinator.device.batch():  # one state update in HA, at the end
+            await self._apply(**kwargs)
+
+    async def _apply(self, **kwargs: Any) -> None:
         device = self.coordinator.device
         requests = [p.set_led_on(True)]
         if (brightness := kwargs.get(ATTR_BRIGHTNESS)) is not None:

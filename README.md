@@ -42,8 +42,9 @@ is very welcome.
   none), and so do speed and direction for animations without them.
 - Devices reset a preset's colours, speed and direction when its animation changes. The
   integration writes them back afterwards, repeating colours to fill the new animation's
-  slots, and remembers colours through animations that have none (static → aurora → static
-  keeps them) until Home Assistant restarts.
+  slots, and remembers values through animations that lack them (static → aurora → static
+  keeps the colours, wave → static → wave the speed and direction) until Home Assistant
+  restarts. Home Assistant only sees the end result, not the device's defaults in between.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.

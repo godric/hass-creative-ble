@@ -48,7 +48,7 @@ class CreativeCoordinator(DataUpdateCoordinator[CreativeState]):
             raise UpdateFailed(f"Can't reach the device: {err}") from err
         return self.device.state
 
-    async def async_execute(self, *requests: Request, read_led_preset: bool = False) -> None:
+    async def async_execute(self, *requests: Request, read_led_preset: bool | int = False) -> None:
         """Run commands from an entity, surfacing failures in the UI."""
         await self.async_run(self.device.execute(*requests, read_led_preset=read_led_preset))
 

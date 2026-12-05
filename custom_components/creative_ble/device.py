@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
@@ -51,7 +52,7 @@ class CreativeDevice:
         self._pending: dict[ReplyKey, asyncio.Future[bytes]] = {}
         self._idle_timer: asyncio.TimerHandle | None = None
         self._state_callback: Callable[[], None] | None = None
-        self._quiet = False  # no state callbacks while a refresh/command batch runs
+        self._batch_depth = 0  # state callbacks wait until the outermost batch ends
 
     @property
     def address(self) -> str:
@@ -66,59 +67,72 @@ class CreativeDevice:
     async def refresh(self) -> None:
         await self.execute(*STATE_QUERIES, read_led_preset=True)
 
-    async def execute(self, *requests: Request, read_led_preset: bool = False) -> None:
+    @contextlib.asynccontextmanager
+    async def batch(self) -> AsyncIterator[None]:
+        """Report state once, at the end, for everything done inside.
+
+        A multi-step change (e.g. a mode change, which resets colours before they're written
+        back) would otherwise show its intermediate states in Home Assistant.
+        """
+        self._batch_depth += 1
+        try:
+            yield
+        finally:
+            self._batch_depth -= 1
+            self._notify_state()
+
+    async def execute(self, *requests: Request, read_led_preset: bool | int = False) -> None:
         """Send requests in order, waiting for each reply, then report state once.
 
-        With read_led_preset, finish by reading the active preset's mode and parameters.
+        With read_led_preset, finish by reading a preset's mode and parameters: the active
+        one for True, or the given preset number.
         """
-        self._quiet = True
-        try:
+        async with self.batch():
             for request in requests:
                 await self._request(request)
-            if read_led_preset and (preset := self.state.led_preset):
+            preset = self.state.led_preset if read_led_preset is True else read_led_preset
+            if preset:
                 await self._request(get_led_preset_mode(preset))
                 self.state.forget_led_params(preset)
-                for query in led_preset_param_queries(preset, self.state.led_mode):
+                mode = self.state.led_preset_modes.get(preset)
+                for query in led_preset_param_queries(preset, mode):
                     await self._request(query)
-        finally:
-            self._quiet = False
-        self._notify_state()
 
     async def set_led_mode(self, preset: int, mode: int) -> None:
         """Change a preset's mode, keeping its colours, speed and direction.
 
-        The bar resets a preset's parameters to the new mode's defaults; this writes the
-        previous ones back where the new mode has them, fitting colours to its slot count.
+        The bar resets a preset's parameters to the new mode's defaults; this writes the last
+        known ones back where the new mode has them, fitting colours to its slot count.
         """
         state = self.state
-        if preset == state.led_preset:
-            await self.execute(read_led_preset=True)  # don't restore stale values
-        colors = state.led_remembered_colors.get(preset, [])
-        speed = state.led_preset_speeds.get(preset)
-        direction = state.led_preset_directions.get(preset)
+        async with self.batch():
+            await self.execute(read_led_preset=preset)  # don't restore stale values
+            colors = state.led_remembered_colors.get(preset, [])
+            speed = state.led_remembered_speeds.get(preset)
+            direction = state.led_remembered_directions.get(preset)
 
-        await self.execute(set_led_preset_mode(preset, mode), read_led_preset=True)
+            await self.execute(set_led_preset_mode(preset, mode), read_led_preset=preset)
 
-        restore = []
-        if colors and (slots := len(state.led_preset_colors.get(preset, []))):
-            restore.append(set_led_colors(preset, fit_colors(colors, slots)))
-        if speed is not None and state.led_preset_speeds.get(preset) not in (None, speed):
-            restore.append(set_led_speed(preset, speed))
-        if direction and state.led_preset_directions.get(preset) not in (None, direction):
-            restore.append(set_led_direction(preset, direction))
-        if restore:
-            await self.execute(*restore, read_led_preset=True)
+            restore = []
+            if colors and (slots := len(state.led_preset_colors.get(preset, []))):
+                restore.append(set_led_colors(preset, fit_colors(colors, slots)))
+            if speed is not None and state.led_preset_speeds.get(preset) not in (None, speed):
+                restore.append(set_led_speed(preset, speed))
+            if direction and state.led_preset_directions.get(preset) not in (None, direction):
+                restore.append(set_led_direction(preset, direction))
+            if restore:
+                await self.execute(*restore, read_led_preset=preset)
 
     async def set_led_color(self, preset: int, rgb: tuple[int, int, int]) -> None:
         """Paint every colour slot of a preset, switching it to static if its mode has none."""
         state = self.state
-        if preset == state.led_preset:
-            await self.execute(read_led_preset=True)
-        if state.led_preset_modes.get(preset) not in LED_COLOR_MODES:
-            await self.set_led_mode(preset, LED_STATIC)
-        # The slot count depends on the model and mode (GS5: chasers 1, static 7).
-        slots = len(state.led_preset_colors.get(preset, [])) or 1
-        await self.execute(set_led_colors(preset, [rgb] * slots), read_led_preset=True)
+        async with self.batch():
+            await self.execute(read_led_preset=preset)
+            if state.led_preset_modes.get(preset) not in LED_COLOR_MODES:
+                await self.set_led_mode(preset, LED_STATIC)
+            # The slot count depends on the model and mode (GS5: chasers 1, static 7).
+            slots = len(state.led_preset_colors.get(preset, [])) or 1
+            await self.execute(set_led_colors(preset, [rgb] * slots), read_led_preset=preset)
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()
@@ -192,7 +206,7 @@ class CreativeDevice:
             self._notify_state()
 
     def _notify_state(self) -> None:
-        if not self._quiet and self._state_callback:
+        if not self._batch_depth and self._state_callback:
             self._state_callback()
 
     def _on_disconnect(self, _client: object) -> None:
