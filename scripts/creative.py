@@ -54,7 +54,9 @@ def main() -> None:
         case ["scan"]:
             asyncio.run(scan())
         case ["state", address]:
-            print(asyncio.run(send(address, [q.data for q in p.STATE_QUERIES])))
+            print(
+                asyncio.run(send(address, [q.data for q in (p.get_features(), *p.state_queries())]))
+            )
         case ["raw", address, *frames] if frames:
             asyncio.run(send(address, [bytes.fromhex(f) for f in frames]))
         case _:

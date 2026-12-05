@@ -16,7 +16,6 @@ from .protocol import (
     LED_COLOR_MODES,
     LED_STATIC,
     NOTIFY_UUID,
-    STATE_QUERIES,
     WRITE_UUID,
     Cmd,
     CommandError,
@@ -27,6 +26,7 @@ from .protocol import (
     ReplyKey,
     Request,
     fit_colors,
+    get_features,
     get_led,
     get_led_preset_mode,
     led_preset_param_queries,
@@ -37,6 +37,7 @@ from .protocol import (
     set_led_direction,
     set_led_preset_mode,
     set_led_speed,
+    state_queries,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,15 +54,18 @@ class CreativeDevice:
         self._ble_device = ble_device
         self.state = CreativeState()
         self._client: BleakClientWithServiceCache | None = None
-        self._connect_lock = asyncio.Lock()
-        self._request_lock = asyncio.Lock()
+        # One operation at a time, start to finish: a poll running between the steps of a
+        # mode change would mix up what each of them reads. See batch().
+        self._lock = asyncio.Lock()
+        self._lock_owner: asyncio.Task[object] | None = None
+        self._changed = False  # state changed during the operation holding the lock
         # Several requests can wait for the same kind of reply (colours, speed and direction
         # are all ACKed as 2B); the bar answers in order, so they're served first in, first out.
         self._pending: dict[ReplyKey, deque[asyncio.Future[bytes]]] = {}
         self._presets_learned = False
         self._idle_timer: asyncio.TimerHandle | None = None
+        self._idle_task: asyncio.Task[None] | None = None
         self._state_callback: Callable[[], None] | None = None
-        self._batch_depth = 0  # state callbacks wait until the outermost batch ends
 
     @property
     def address(self) -> str:
@@ -74,8 +78,10 @@ class CreativeDevice:
         self._state_callback = callback
 
     async def refresh(self) -> None:
-        async with self.batch():
-            await self.execute(*STATE_QUERIES, read_led_preset=True)
+        """Read everything. The caller reports the result, so no state callback."""
+        async with self.batch(notify=False):
+            await self.execute(get_features())
+            await self.execute(*state_queries(self.state.features), read_led_preset=True)
             if not self._presets_learned and (count := self.state.led_preset_count):
                 # Once: read every preset to learn what each mode has (slots, speed...).
                 for preset in range(1, count + 1):
@@ -84,18 +90,29 @@ class CreativeDevice:
                 self._presets_learned = True
 
     @contextlib.asynccontextmanager
-    async def batch(self) -> AsyncIterator[None]:
-        """Report state once, at the end, for everything done inside.
+    async def batch(self, notify: bool = True) -> AsyncIterator[None]:
+        """Run everything inside as one operation, reporting state once at the end if it changed.
 
         A multi-step change (e.g. a mode change, which resets colours before they're written
-        back) would otherwise show its intermediate states in Home Assistant.
+        back) would otherwise show its intermediate states in Home Assistant. Nests: only
+        the outermost batch of a task locks and reports.
         """
-        self._batch_depth += 1
-        try:
+        task = asyncio.current_task()
+        if self._lock_owner is task:
             yield
-        finally:
-            self._batch_depth -= 1
-            self._notify_state()
+            return
+        async with self._lock:
+            self._cancel_idle_timer()
+            self._lock_owner = task
+            self._changed = False
+            try:
+                yield
+            finally:
+                self._lock_owner = None
+                if self._client:
+                    self._schedule_idle_disconnect()
+                if notify and self._changed:
+                    self._notify_state()
 
     async def execute(
         self, *requests: Request, read_led_preset: bool | int = False, pipeline: bool = False
@@ -194,45 +211,52 @@ class CreativeDevice:
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()
-        # Same lock order as _request, so an idle disconnect never cuts a request short.
-        async with self._request_lock, self._connect_lock:
-            client, self._client = self._client, None
-            if client and client.is_connected:
-                await client.disconnect()
+        async with self._lock:  # never cuts an operation short
+            await self._disconnect()
+
+    async def _disconnect(self) -> None:
+        client, self._client = self._client, None
+        if client and client.is_connected:
+            await client.disconnect()
+
+    async def _idle_disconnect(self) -> None:
+        async with self._lock:
+            if not self._idle_timer:  # else something ran since, and set a new timer
+                await self._disconnect()
 
     async def _send_all(self, requests: list[Request]) -> list[bytes | None]:
         """Write the requests back to back, then wait for each reply in turn.
 
         Optional requests that get no reply give None; a NAK raises CommandError.
         """
-        async with self._request_lock:
-            client = await self._ensure_connected()
-            loop = asyncio.get_running_loop()
-            futures = [loop.create_future() for _ in requests]
+        client = await self._ensure_connected()
+        loop = asyncio.get_running_loop()
+        futures = [loop.create_future() for _ in requests]
+        for request, future in zip(requests, futures, strict=True):
+            self._pending.setdefault(request.reply, deque()).append(future)
+        try:
+            for request in requests:
+                await client.write_gatt_char(WRITE_UUID, request.data, response=False)
+            payloads: list[bytes | None] = []
             for request, future in zip(requests, futures, strict=True):
-                self._pending.setdefault(request.reply, deque()).append(future)
-            try:
-                for request in requests:
-                    await client.write_gatt_char(WRITE_UUID, request.data, response=False)
-                payloads: list[bytes | None] = []
-                for request, future in zip(requests, futures, strict=True):
-                    timeout = OPTIONAL_REPLY_TIMEOUT if request.optional else REPLY_TIMEOUT
-                    try:
-                        async with asyncio.timeout(timeout):
-                            payloads.append(await future)
-                    except TimeoutError:
-                        if not request.optional:
-                            raise
-                        _LOGGER.debug("No reply to optional %s", request.data.hex(" "))
-                        payloads.append(None)
-            finally:
-                for request, future in zip(requests, futures, strict=True):
-                    waiting = self._pending.get(request.reply)
-                    if waiting and future in waiting:
-                        waiting.remove(future)
-                    if not waiting:
-                        self._pending.pop(request.reply, None)
-                self._schedule_idle_disconnect()
+                timeout = OPTIONAL_REPLY_TIMEOUT if request.optional else REPLY_TIMEOUT
+                try:
+                    async with asyncio.timeout(timeout):
+                        payloads.append(await future)
+                except TimeoutError:
+                    if not request.optional:
+                        raise
+                    _LOGGER.debug("No reply to optional %s", request.data.hex(" "))
+                    payloads.append(None)
+        finally:
+            for request, future in zip(requests, futures, strict=True):
+                waiting = self._pending.get(request.reply)
+                if waiting and future in waiting:
+                    waiting.remove(future)
+                if not waiting:
+                    self._pending.pop(request.reply, None)
+                if future.done() and not future.cancelled():
+                    future.exception()  # a disconnect fails them all; only the first is awaited
         for request, payload in zip(requests, payloads, strict=True):
             if request.is_set and payload is not None and payload[1] != 0:
                 raise CommandError(payload[0], payload[1])
@@ -241,24 +265,21 @@ class CreativeDevice:
     async def _ensure_connected(self) -> BleakClientWithServiceCache:
         if self._client and self._client.is_connected:
             return self._client
-        async with self._connect_lock:
-            if self._client and self._client.is_connected:
-                return self._client
-            _LOGGER.debug("Connecting to %s", self.address)
-            client = await establish_connection(
-                BleakClientWithServiceCache,
-                self._ble_device,
-                self._ble_device.name or self.address,
-                disconnected_callback=self._on_disconnect,
-                ble_device_callback=lambda: self._ble_device,
-            )
-            try:
-                await client.start_notify(NOTIFY_UUID, self._on_notify)
-            except BleakError:
-                await client.disconnect()
-                raise
-            self._client = client
-            return client
+        _LOGGER.debug("Connecting to %s", self.address)
+        client = await establish_connection(
+            BleakClientWithServiceCache,
+            self._ble_device,
+            self._ble_device.name or self.address,
+            disconnected_callback=self._on_disconnect,
+            ble_device_callback=lambda: self._ble_device,
+        )
+        try:
+            await client.start_notify(NOTIFY_UUID, self._on_notify)
+        except BleakError:
+            await client.disconnect()
+            raise
+        self._client = client
+        return client
 
     def _on_notify(self, _char: object, data: bytearray) -> None:
         try:
@@ -275,11 +296,15 @@ class CreativeDevice:
             if not future.done():
                 future.set_result(payload)
                 break
-        if changed:
-            self._notify_state()
+        if not changed:
+            return
+        if self._lock_owner:
+            self._changed = True  # reported when the operation ends
+        else:
+            self._notify_state()  # the bar announcing a change made elsewhere
 
     def _notify_state(self) -> None:
-        if not self._batch_depth and self._state_callback:
+        if self._state_callback:
             self._state_callback()
 
     def _on_disconnect(self, _client: object) -> None:
@@ -293,10 +318,11 @@ class CreativeDevice:
 
     def _schedule_idle_disconnect(self) -> None:
         self._cancel_idle_timer()
-        loop = asyncio.get_running_loop()
-        self._idle_timer = loop.call_later(
-            IDLE_DISCONNECT, lambda: loop.create_task(self.disconnect())
-        )
+        self._idle_timer = asyncio.get_running_loop().call_later(IDLE_DISCONNECT, self._on_idle)
+
+    def _on_idle(self) -> None:
+        self._idle_timer = None
+        self._idle_task = asyncio.get_running_loop().create_task(self._idle_disconnect())
 
     def _cancel_idle_timer(self) -> None:
         if self._idle_timer:

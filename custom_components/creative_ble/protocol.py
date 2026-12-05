@@ -18,17 +18,16 @@ from enum import IntEnum
 class Model:
     name: str
     model_id: str
-    verified: bool  # tested on real hardware
 
 
-# By advertised name, as listed for the Actions chip family in the Creative app.
+# By advertised name, as listed for the Actions chip family in the Creative app. Only the
+# GS5 was tested on real hardware.
 MODELS = {
-    "BLE MF8470": Model("Sound Blaster GS5", "MF8470", verified=True),
-    "BLE MF1715": Model("Pebble X", "MF1715", verified=False),
-    "BLE MF0495": Model("Pebble X Plus", "MF0495", verified=False),
-    "BLE MF1720": Model("Pebble Nova", "MF1720", verified=False),
+    "BLE MF8470": Model("Sound Blaster GS5", "MF8470"),
+    "BLE MF1715": Model("Pebble X", "MF1715"),
+    "BLE MF0495": Model("Pebble X Plus", "MF0495"),
+    "BLE MF1720": Model("Pebble Nova", "MF1720"),
 }
-SERVICE_UUID = "9e0976dc-9dc0-4340-b836-5b4c3d1bfe19"
 WRITE_UUID = "9e0976dc-9dc0-4540-b836-5b4c3d1bfe19"  # write without response
 NOTIFY_UUID = "9e0976dc-9dc0-4440-b836-5b4c3d1bfe19"
 
@@ -138,6 +137,11 @@ class LedParam(IntEnum):
 
 
 RGB = tuple[int, int, int]
+
+
+def code_of(names: dict[int, str], name: str) -> int:
+    """The code a name stands for in one of the tables above."""
+    return next(code for code, known in names.items() if known == name)
 
 
 class ProtocolError(Exception):
@@ -321,18 +325,33 @@ def set_display_on(on: bool) -> Request:
     return _set(Cmd.DISPLAY, Display.SET, bytes([int(on)]))
 
 
-STATE_QUERIES: tuple[Request, ...] = (
-    get_features(),
-    get_led(Led.SUPPORT),
-    get_led(Led.GET_ON),
-    get_led(Led.GET_BRIGHTNESS),
-    get_led(Led.GET_PRESET),
-    get_super_wide(SuperWide.GET_ON),
-    get_super_wide(SuperWide.GET_MODE),
-    get_output(Output.GET),
-    get_output(Output.GET_SUPPORTED),
-    get_display(),
+_FEATURE_QUERIES: tuple[tuple[Feature, tuple[Request, ...]], ...] = (
+    (
+        Feature.LED,
+        (
+            get_led(Led.SUPPORT),
+            get_led(Led.GET_ON),
+            get_led(Led.GET_BRIGHTNESS),
+            get_led(Led.GET_PRESET),
+        ),
+    ),
+    (Feature.SUPER_WIDE, (get_super_wide(SuperWide.GET_ON), get_super_wide(SuperWide.GET_MODE))),
+    (Feature.OUTPUT_TARGET, (get_output(Output.GET), get_output(Output.GET_SUPPORTED))),
+    (Feature.DISPLAY_BRIGHTNESS, (get_display(),)),
 )
+
+
+def state_queries(features: int | None = None) -> list[Request]:
+    """Reads for what a device with these FEATURES bits has, or every read if unknown.
+
+    A device doesn't answer reads for something it lacks, so asking would time out.
+    """
+    return [
+        query
+        for feature, queries in _FEATURE_QUERIES
+        if features is None or features & feature
+        for query in queries
+    ]
 
 
 @dataclass

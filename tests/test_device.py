@@ -4,6 +4,7 @@ import asyncio
 
 import creative_device as d
 import creative_protocol as p
+import pytest
 
 CYAN = (0, 229, 229)
 DEFAULTS = {  # what the GS5 resets a preset to when its mode changes
@@ -26,6 +27,9 @@ class FakeBar:
         self.params = {1: [CYAN], 3: 4000, 4: (1, 1)}
         self.is_connected = True
         self.writes = []  # LED sub-commands, in the order received
+        self.frames = []  # everything received, as (cmd, payload)
+        self.features = p.Feature.LED
+        self.silent = False  # out of reach: nothing is answered
         self.brightness = 120
 
     def reply(self, cmd, payload):
@@ -33,9 +37,20 @@ class FakeBar:
 
     async def write_gatt_char(self, _uuid, data, response):
         cmd, payload = p.parse(bytes(data))
+        self.frames.append((cmd, payload))
+        if self.silent:
+            return
+        if cmd == p.Cmd.FEATURES:
+            return self.reply(cmd, self.features.to_bytes(4, "little"))
+        if cmd != p.Cmd.LED:
+            return None  # like a device without that feature: no answer
         sub = payload[0]
         self.writes.append(sub)
-        if sub == p.Led.GET_PRESET:
+        if sub == p.Led.SUPPORT:
+            self.reply(cmd, bytes([sub, 0, 1]))
+        elif sub == p.Led.GET_ON:
+            self.reply(cmd, bytes([sub, 1]))
+        elif sub == p.Led.GET_PRESET:
             self.reply(cmd, bytes([sub, self.preset]))
         elif sub == p.Led.GET_BRIGHTNESS:
             self.reply(cmd, bytes([sub, self.brightness]))
@@ -147,3 +162,61 @@ def test_mode_changes_keep_the_brightness():
     run(device, device.set_led_mode(1, 11))  # fast path
     assert bar.brightness == 120
     assert device.state.led_brightness == 120
+
+
+def test_refresh_leaves_reporting_to_its_caller():
+    # A state callback during a poll would tell Home Assistant the poll succeeded.
+    device, _bar, updates = make_device()
+    run(device, device.refresh())
+    assert device.state.led_colors == [CYAN]
+    assert updates == []
+
+
+def test_failed_refresh_reports_nothing(monkeypatch):
+    monkeypatch.setattr(d, "REPLY_TIMEOUT", 0.01)
+    device, bar, updates = make_device()
+    bar.silent = True
+    with pytest.raises(TimeoutError):
+        run(device, device.refresh())
+    assert updates == []
+
+
+def test_refresh_only_asks_for_what_the_device_has():
+    device, bar, _ = make_device()  # lighting only: no Super Wide, output or display
+    run(device, device.refresh())
+    assert {cmd for cmd, _ in bar.frames} == {p.Cmd.FEATURES, p.Cmd.LED}
+
+
+def test_operations_dont_interleave():
+    device, bar, _ = make_device()
+
+    async def both():
+        await asyncio.gather(device.set_led_mode(1, 3), device.refresh())
+
+    run(device, both())
+    # The poll's reads all come after the mode change's last write.
+    last_set = max(i for i, sub in enumerate(bar.writes) if sub == p.Led.SET_PARAM)
+    assert p.Led.SUPPORT not in bar.writes[:last_set]
+    assert device.state.led_mode_params[3] == {p.LedParam.COLORS}
+
+
+def test_idle_disconnect_is_dropped_when_something_ran_since():
+    device, bar, _ = make_device()
+    closed = []
+
+    async def disconnect():
+        closed.append(True)
+
+    bar.disconnect = disconnect
+
+    async def scenario():
+        await device.execute(p.get_led(p.Led.GET_PRESET))
+        device._on_idle()  # the timer fires...
+        await device.execute(p.get_led(p.Led.GET_PRESET))  # ...as the next operation starts
+        await device._idle_task
+        assert closed == []
+        device._on_idle()  # and with nothing since, the link is dropped
+        await device._idle_task
+        assert closed == [True]
+
+    run(device, scenario())

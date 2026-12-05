@@ -36,7 +36,7 @@ class CreativeSuperWideMode(CreativeEntity, SelectEntity):
         return p.SUPER_WIDE_MODES.get(self.state_data.super_wide_mode or 0)
 
     async def async_select_option(self, option: str) -> None:
-        mode = next(k for k, v in p.SUPER_WIDE_MODES.items() if v == option)
+        mode = p.code_of(p.SUPER_WIDE_MODES, option)
         # Setting the mode also switches Super Wide on, so read both back.
         await self.coordinator.async_execute(
             p.set_super_wide_mode(mode),
@@ -50,16 +50,16 @@ class CreativeOutput(CreativeEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        masks = self.state_data.outputs or [0x2, 0x4]
-        return [p.OUTPUTS[mask] for mask in masks if mask in p.OUTPUTS]
+        return [p.OUTPUTS[mask] for mask in self.state_data.outputs if mask in p.OUTPUTS]
 
     @property
     def current_option(self) -> str | None:
         return p.OUTPUTS.get(self.state_data.output or 0)
 
     async def async_select_option(self, option: str) -> None:
-        mask = next(k for k, v in p.OUTPUTS.items() if v == option)
-        await self.coordinator.async_execute(p.set_output(mask), p.get_output(p.Output.GET))
+        await self.coordinator.async_execute(
+            p.set_output(p.code_of(p.OUTPUTS, option)), p.get_output(p.Output.GET)
+        )
 
 
 class CreativeLightingPreset(CreativeEntity, SelectEntity):
@@ -67,7 +67,7 @@ class CreativeLightingPreset(CreativeEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        return [str(i) for i in range(1, (self.state_data.led_preset_count or 6) + 1)]
+        return [str(i) for i in range(1, (self.state_data.led_preset_count or 0) + 1)]
 
     @property
     def current_option(self) -> str | None:

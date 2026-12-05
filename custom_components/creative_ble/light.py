@@ -60,7 +60,7 @@ class CreativeLighting(CreativeEntity, LightEntity):
     def rgb_color(self) -> tuple[int, int, int] | None:
         # Modes with a fixed palette (colour cycle, aurora) have no colour to show.
         colors = self.state_data.led_colors
-        return colors[0] if colors and self.state_data.led_mode in p.LED_COLOR_MODES else None
+        return colors[0] if colors else None
 
     @property
     def effect(self) -> str | None:
@@ -70,24 +70,20 @@ class CreativeLighting(CreativeEntity, LightEntity):
         await self.coordinator.async_run(self._turn_on(**kwargs))
 
     async def _turn_on(self, **kwargs: Any) -> None:
-        async with self.coordinator.device.batch():  # one state update in HA, at the end
-            await self._apply(**kwargs)
-
-    async def _apply(self, **kwargs: Any) -> None:
         device = self.coordinator.device
-        requests = [p.set_led_on(True)]
-        if (brightness := kwargs.get(ATTR_BRIGHTNESS)) is not None:
-            requests.append(p.set_led_brightness(brightness))
-        # The device doesn't announce every change, so read back what was set.
-        requests += [p.get_led(p.Led.GET_ON), p.get_led(p.Led.GET_BRIGHTNESS)]
-        await device.execute(*requests)
-        if not (preset := self.state_data.led_preset):
-            return
-        if (effect := kwargs.get(ATTR_EFFECT)) in self.effect_list:
-            mode = next(k for k, v in p.LED_MODES.items() if v == effect)
-            await device.set_led_mode(preset, mode)
-        if (rgb := kwargs.get(ATTR_RGB_COLOR)) is not None:
-            await device.set_led_color(preset, tuple(rgb))
+        async with device.batch():  # one state update in HA, at the end
+            requests = [p.set_led_on(True)]
+            if (brightness := kwargs.get(ATTR_BRIGHTNESS)) is not None:
+                requests.append(p.set_led_brightness(brightness))
+            # The device doesn't announce every change, so read back what was set.
+            requests += [p.get_led(p.Led.GET_ON), p.get_led(p.Led.GET_BRIGHTNESS)]
+            await device.execute(*requests)
+            if not (preset := self.state_data.led_preset):
+                return
+            if (effect := kwargs.get(ATTR_EFFECT)) in self.effect_list:
+                await device.set_led_mode(preset, p.code_of(p.LED_MODES, effect))
+            if (rgb := kwargs.get(ATTR_RGB_COLOR)) is not None:
+                await device.set_led_color(preset, tuple(rgb))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_execute(p.set_led_on(False), p.get_led(p.Led.GET_ON))

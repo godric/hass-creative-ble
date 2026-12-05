@@ -1,5 +1,5 @@
-"""Load the HA-free modules (protocol, device) without importing the package's __init__,
-which would pull in Home Assistant."""
+"""Load the modules without importing the package's __init__, which would pull in Home
+Assistant's Bluetooth stack."""
 
 import importlib.util
 import sys
@@ -22,3 +22,5 @@ def _load(name: str, alias: str) -> None:
 
 _load("protocol", "creative_protocol")
 _load("device", "creative_device")
+_load("const", "creative_const")
+_load("coordinator", "creative_coordinator")

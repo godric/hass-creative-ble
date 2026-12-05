@@ -37,7 +37,7 @@ class CreativeConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         assert self._local_name is not None
         if user_input is not None:
-            return self._create_entry(self.unique_id, self._local_name)
+            return self._create_entry(self._local_name)
         self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
@@ -49,7 +49,7 @@ class CreativeConfigFlow(ConfigFlow, domain=DOMAIN):
             address = user_input[CONF_ADDRESS]
             await self.async_set_unique_id(address, raise_on_progress=False)
             self._abort_if_unique_id_configured()
-            return self._create_entry(address, self._discovered[address])
+            return self._create_entry(self._discovered[address])
 
         configured = self._async_current_ids(include_ignore=False)
         for info in async_discovered_service_info(self.hass, connectable=True):
@@ -72,8 +72,8 @@ class CreativeConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
         )
 
-    def _create_entry(self, address: str | None, local_name: str) -> ConfigFlowResult:
+    def _create_entry(self, local_name: str) -> ConfigFlowResult:
+        # The address is the entry's unique ID.
         return self.async_create_entry(
-            title=MODELS[local_name].name,
-            data={CONF_ADDRESS: address, CONF_LOCAL_NAME: local_name},
+            title=MODELS[local_name].name, data={CONF_LOCAL_NAME: local_name}
         )
