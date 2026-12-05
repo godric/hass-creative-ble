@@ -1,0 +1,46 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Pick the soundbar to set up.",
+        "data": { "address": "Device" }
+      },
+      "bluetooth_confirm": {
+        "description": "Set up the {name}?"
+      }
+    },
+    "abort": {
+      "already_configured": "This soundbar is already set up.",
+      "no_devices_found": "No Sound Blaster GS5 found. Make sure it's powered on and within range of a Bluetooth adapter or proxy."
+    }
+  },
+  "entity": {
+    "light": {
+      "lighting": { "name": "Lighting" }
+    },
+    "switch": {
+      "super_wide": { "name": "Super Wide" },
+      "display": { "name": "Display" }
+    },
+    "select": {
+      "super_wide_mode": {
+        "name": "Super Wide mode",
+        "state": { "near_field": "Near field", "far_field": "Far field" }
+      },
+      "output": {
+        "name": "Output",
+        "state": {
+          "speakers": "Speakers",
+          "headphones": "Headphones",
+          "line_out": "Line out",
+          "rca": "RCA",
+          "bluetooth": "Bluetooth",
+          "usb_host": "USB",
+          "spdif": "S/PDIF",
+          "auracast": "Auracast"
+        }
+      }
+    }
+  }
+}

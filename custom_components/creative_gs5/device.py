@@ -1,0 +1,152 @@
+"""BLE client for the GS5: connect on demand, match replies to requests, drop idle links."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+
+from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+
+from .protocol import (
+    NOTIFY_UUID,
+    STATE_QUERIES,
+    WRITE_UUID,
+    Cmd,
+    CommandError,
+    GS5State,
+    ProtocolError,
+    ReplyKey,
+    Request,
+    parse,
+    reply_key,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+REPLY_TIMEOUT = 5.0
+# A proxy has only a few connection slots, so don't sit on one between polls.
+IDLE_DISCONNECT = 30.0
+
+
+class GS5Device:
+    def __init__(self, ble_device: BLEDevice) -> None:
+        self._ble_device = ble_device
+        self.state = GS5State()
+        self._client: BleakClientWithServiceCache | None = None
+        self._connect_lock = asyncio.Lock()
+        self._request_lock = asyncio.Lock()
+        self._pending: dict[ReplyKey, asyncio.Future[bytes]] = {}
+        self._idle_timer: asyncio.TimerHandle | None = None
+        self._state_callback: Callable[[], None] | None = None
+        self._quiet = False  # no state callbacks while a refresh/command batch runs
+
+    @property
+    def address(self) -> str:
+        return self._ble_device.address
+
+    def set_ble_device(self, ble_device: BLEDevice) -> None:
+        self._ble_device = ble_device
+
+    def set_state_callback(self, callback: Callable[[], None] | None) -> None:
+        self._state_callback = callback
+
+    async def refresh(self) -> None:
+        await self.execute(*STATE_QUERIES)
+
+    async def execute(self, *requests: Request) -> None:
+        """Send requests in order, waiting for each reply, then report state once."""
+        self._quiet = True
+        try:
+            for request in requests:
+                await self._request(request)
+        finally:
+            self._quiet = False
+        self._notify_state()
+
+    async def disconnect(self) -> None:
+        self._cancel_idle_timer()
+        # Same lock order as _request, so an idle disconnect never cuts a request short.
+        async with self._request_lock, self._connect_lock:
+            client, self._client = self._client, None
+            if client and client.is_connected:
+                await client.disconnect()
+
+    async def _request(self, request: Request) -> bytes:
+        async with self._request_lock:
+            client = await self._ensure_connected()
+            future = asyncio.get_running_loop().create_future()
+            self._pending[request.reply] = future
+            try:
+                await client.write_gatt_char(WRITE_UUID, request.data, response=False)
+                async with asyncio.timeout(REPLY_TIMEOUT):
+                    payload = await future
+            finally:
+                self._pending.pop(request.reply, None)
+                self._schedule_idle_disconnect()
+        if request.is_set and payload[1] != 0:
+            raise CommandError(payload[0], payload[1])
+        return payload
+
+    async def _ensure_connected(self) -> BleakClientWithServiceCache:
+        if self._client and self._client.is_connected:
+            return self._client
+        async with self._connect_lock:
+            if self._client and self._client.is_connected:
+                return self._client
+            _LOGGER.debug("Connecting to %s", self.address)
+            client = await establish_connection(
+                BleakClientWithServiceCache,
+                self._ble_device,
+                self._ble_device.name or self.address,
+                disconnected_callback=self._on_disconnect,
+                ble_device_callback=lambda: self._ble_device,
+            )
+            try:
+                await client.start_notify(NOTIFY_UUID, self._on_notify)
+            except BleakError:
+                await client.disconnect()
+                raise
+            self._client = client
+            return client
+
+    def _on_notify(self, _char: object, data: bytearray) -> None:
+        try:
+            cmd, payload = parse(bytes(data))
+            changed = self.state.apply(cmd, payload)
+        except ProtocolError as err:
+            _LOGGER.debug("Ignoring notification: %s", err)
+            return
+        if cmd != Cmd.ACK:
+            _LOGGER.debug("State update %#04x: %s", cmd, payload.hex(" "))
+        future = self._pending.get(reply_key(cmd, payload))
+        if future and not future.done():
+            future.set_result(payload)
+        if changed:
+            self._notify_state()
+
+    def _notify_state(self) -> None:
+        if not self._quiet and self._state_callback:
+            self._state_callback()
+
+    def _on_disconnect(self, _client: object) -> None:
+        _LOGGER.debug("Disconnected from %s", self.address)
+        self._client = None
+        self._cancel_idle_timer()
+        for future in self._pending.values():
+            if not future.done():
+                future.set_exception(BleakError("disconnected"))
+
+    def _schedule_idle_disconnect(self) -> None:
+        self._cancel_idle_timer()
+        loop = asyncio.get_running_loop()
+        self._idle_timer = loop.call_later(
+            IDLE_DISCONNECT, lambda: loop.create_task(self.disconnect())
+        )
+
+    def _cancel_idle_timer(self) -> None:
+        if self._idle_timer:
+            self._idle_timer.cancel()
+            self._idle_timer = None

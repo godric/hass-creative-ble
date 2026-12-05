@@ -1,0 +1,33 @@
+# Dev tooling only: the integration itself ships as custom_components/creative_gs5 and
+# runs on Home Assistant's own Python, which already bundles bleak and
+# bleak-retry-connector. `uv sync` sets up tests, linting and scripts/gs5.py.
+
+[project]
+name = "hass-creative-gs5"
+version = "0.1.0"
+requires-python = ">=3.14"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "bleak>=1.0",
+  "pytest>=8.2.0",
+  "ruff>=0.6.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+# HA entities declare _attr_* as class attributes; HA's own ruff config ignores this too.
+ignore = ["RUF012"]
