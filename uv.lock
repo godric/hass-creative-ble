@@ -108,7 +108,7 @@ wheels = [
 
 [[package]]
 name = "hass-creative-ble"
-version = "0.5.2a3"
+version = "0.5.3"
 source = { virtual = "." }
 
 [package.dev-dependencies]
