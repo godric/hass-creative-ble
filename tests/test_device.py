@@ -26,6 +26,7 @@ class FakeBar:
         self.params = {1: [CYAN], 3: 4000, 4: (1, 1)}
         self.is_connected = True
         self.writes = []  # LED sub-commands, in the order received
+        self.brightness = 120
 
     def reply(self, cmd, payload):
         self.device._on_notify(None, bytearray(p.frame(cmd, payload)))
@@ -36,6 +37,11 @@ class FakeBar:
         self.writes.append(sub)
         if sub == p.Led.GET_PRESET:
             self.reply(cmd, bytes([sub, self.preset]))
+        elif sub == p.Led.GET_BRIGHTNESS:
+            self.reply(cmd, bytes([sub, self.brightness]))
+        elif sub == p.Led.SET_BRIGHTNESS:
+            self.brightness = payload[1]
+            self.reply(p.Cmd.ACK, bytes([cmd, 0, sub]))
         elif sub == p.Led.GET_PRESET_MODE:
             self.reply(cmd, bytes([sub, payload[1], self.mode]))
         elif sub == p.Led.GET_PARAM:
@@ -45,6 +51,7 @@ class FakeBar:
         elif sub == p.Led.SET_PRESET_MODE:
             self.mode = payload[2]
             self.params = {k: v for k, v in DEFAULTS[self.mode].items()}
+            self.brightness = 175  # the GS5 resets the global brightness on any mode change
             self.reply(p.Cmd.ACK, bytes([cmd, 0, sub]))
         elif sub == p.Led.SET_PARAM:
             param, data = payload[2], payload[3:]
@@ -131,3 +138,12 @@ def test_unknown_mode_is_learned_on_the_way():
     after_mode = bar.writes[bar.writes.index(p.Led.SET_PRESET_MODE) + 1]
     assert after_mode == p.Led.GET_PRESET_MODE  # read first, since static's slots weren't known
     assert device.state.led_mode_params[3] == {p.LedParam.COLORS}
+
+
+def test_mode_changes_keep_the_brightness():
+    device, bar, _ = make_device()
+    run(device, device.set_led_mode(1, 3))  # slow path, learning static
+    assert bar.brightness == 120
+    run(device, device.set_led_mode(1, 11))  # fast path
+    assert bar.brightness == 120
+    assert device.state.led_brightness == 120

@@ -40,7 +40,7 @@ is very welcome.
 - *Colour N* changes one slot; turning it off paints it black. Slots the animation doesn't have
   show as unavailable (on the GS5: chasers has 1, peak meter 5, colour cycle and aurora
   none), and so do speed and direction for animations without them.
-- Devices reset a preset's colours, speed and direction when its animation changes. The
+- Devices reset a preset's colours, speed and direction, and the brightness, when its animation changes. The
   integration writes them back afterwards, repeating colours to fill the new animation's
   slots, and remembers values through animations that lack them (static → aurora → static
   keeps the colours, wave → static → wave the speed and direction) until Home Assistant

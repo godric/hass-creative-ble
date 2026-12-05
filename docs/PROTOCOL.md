@@ -60,7 +60,7 @@ LED (0x2000), Super Wide (0x4000), output target (0x20000), display brightness (
 | `6A 3A 01 00 26` | get on | `26 <0/1>` |
 | `6A 3A 02 00 25 <0/1>` | set on | ACK |
 | `6A 3A 01 00 28` | get brightness | `28 <0–255>` |
-| `6A 3A 02 00 27 <0–255>` | set brightness | ACK |
+| `6A 3A 02 00 27 <0–255>` | set brightness | ACK. Stored per preset, and reset to 175 by any mode change ✅ |
 | `6A 3A 01 00 2E` | get preset | `2E <1–6>` |
 | `6A 3A 02 00 2D <1–6>` | select preset | ACK, then pushes the preset's mode and parameters |
 | `6A 3A 02 00 2A <preset>` | get preset mode | `2A <preset> <mode>` |

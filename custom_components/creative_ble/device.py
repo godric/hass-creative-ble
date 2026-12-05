@@ -21,15 +21,18 @@ from .protocol import (
     Cmd,
     CommandError,
     CreativeState,
+    Led,
     LedParam,
     ProtocolError,
     ReplyKey,
     Request,
     fit_colors,
+    get_led,
     get_led_preset_mode,
     led_preset_param_queries,
     parse,
     reply_key,
+    set_led_brightness,
     set_led_colors,
     set_led_direction,
     set_led_preset_mode,
@@ -118,17 +121,20 @@ class CreativeDevice:
                 self.state.learn_led_mode(preset)
 
     async def set_led_mode(self, preset: int, mode: int) -> None:
-        """Change a preset's mode, keeping its colours, speed and direction.
+        """Change a preset's mode, keeping its colours, speed and direction, and the brightness.
 
-        The bar resets a preset's parameters to the new mode's defaults; this writes the last
-        known ones back where the new mode has them, fitting colours to its slot count.
+        The bar resets a preset's parameters to the new mode's defaults, and the global
+        brightness to 175, on any mode change; this writes the last known values back,
+        fitting colours to the new mode's slot count.
         """
         state = self.state
         async with self.batch():
-            await self.execute(read_led_preset=preset)  # don't restore stale values
+            # Fresh values, so nothing stale gets restored.
+            await self.execute(get_led(Led.GET_BRIGHTNESS), read_led_preset=preset)
             colors = state.led_remembered_colors.get(preset, [])
             speed = state.led_remembered_speeds.get(preset)
             direction = state.led_remembered_directions.get(preset)
+            brightness = self._brightness_restore()
 
             if (params := state.led_mode_params.get(mode)) is not None:
                 # Known mode: send the change and the values together, so the device's
@@ -142,13 +148,13 @@ class CreativeDevice:
                     requests.append(set_led_speed(preset, speed))
                 if LedParam.DIRECTION in params and direction:
                     requests.append(set_led_direction(preset, direction))
-                await self.execute(*requests, read_led_preset=preset, pipeline=True)
+                await self.execute(*requests, *brightness, read_led_preset=preset, pipeline=True)
                 return
 
             # Unknown mode: switch, read what it has (which learns it), then write back.
             await self.execute(set_led_preset_mode(preset, mode), read_led_preset=preset)
 
-            restore = []
+            restore = [*brightness]
             if colors and (slots := len(state.led_preset_colors.get(preset, []))):
                 restore.append(set_led_colors(preset, fit_colors(colors, slots)))
             if speed is not None and state.led_preset_speeds.get(preset) not in (None, speed):
@@ -165,9 +171,11 @@ class CreativeDevice:
             await self.execute(read_led_preset=preset)
             if state.led_preset_modes.get(preset) not in LED_COLOR_MODES:
                 if slots := state.led_mode_slots.get(LED_STATIC):
+                    await self.execute(get_led(Led.GET_BRIGHTNESS))
                     await self.execute(
                         set_led_preset_mode(preset, LED_STATIC),
                         set_led_colors(preset, [rgb] * slots),
+                        *self._brightness_restore(),
                         read_led_preset=preset,
                         pipeline=True,
                     )
@@ -176,6 +184,12 @@ class CreativeDevice:
             # The slot count depends on the model and mode (GS5: chasers 1, static 7).
             slots = len(state.led_preset_colors.get(preset, [])) or 1
             await self.execute(set_led_colors(preset, [rgb] * slots), read_led_preset=preset)
+
+    def _brightness_restore(self) -> list[Request]:
+        """Writing the current brightness back (mode changes reset it), then reading it."""
+        if (brightness := self.state.led_brightness) is None:
+            return []
+        return [set_led_brightness(brightness), get_led(Led.GET_BRIGHTNESS)]
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()

@@ -76,7 +76,10 @@ class CreativeLightingPreset(CreativeEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         await self.coordinator.async_execute(
-            p.set_led_preset(int(option)), p.get_led(p.Led.GET_PRESET), read_led_preset=True
+            p.set_led_preset(int(option)),
+            p.get_led(p.Led.GET_PRESET),
+            p.get_led(p.Led.GET_BRIGHTNESS),  # each preset has its own brightness
+            read_led_preset=True,
         )
 
 
