@@ -78,10 +78,13 @@ integration entry and its HACS download, install this one, and add the device ag
 
 ## How it behaves
 
-- The integration connects when it needs to, then drops the link after 30 seconds idle so it
-  doesn't hold one of the proxy's few connection slots.
-- It polls every 5 minutes. Changes made from Home Assistant show up right away; changes made
-  with the device's own buttons show up on the next poll.
+- The GS5 accepts one Bluetooth client at a time. The integration connects when it needs to
+  and lets go 5 seconds later, so the Creative app (or anything else) can still connect in
+  between.
+- It polls every 30 seconds. Changes made from Home Assistant show up right away; changes made
+  elsewhere (the device's buttons, the Creative app) show up on the next poll.
+- When the device can't be reached (unplugged, out of range, or another client is connected
+  to it), its entities show as unavailable until the next successful poll.
 - No pairing is needed. The Creative iOS app may stop connecting to a GS5, because it ignores
   connections from iOS's private addresses; this integration connects the way an ESPHome
   proxy or a computer does, with a fixed address.

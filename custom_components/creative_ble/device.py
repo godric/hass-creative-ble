@@ -43,8 +43,9 @@ _LOGGER = logging.getLogger(__name__)
 
 REPLY_TIMEOUT = 5.0
 OPTIONAL_REPLY_TIMEOUT = 1.5
-# A proxy has only a few connection slots, so don't sit on one between polls.
-IDLE_DISCONNECT = 30.0
+# The device accepts one client at a time (and a proxy has few slots), so let go shortly
+# after the last request; a poll takes about 2 s, leaving the device free in between.
+IDLE_DISCONNECT = 5.0
 
 
 class CreativeDevice:

@@ -38,5 +38,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/godric/hass-creative-ble/issues",
   "requirements": [],
-  "version": "0.5.2a2"
+  "version": "0.5.2a3"
 }

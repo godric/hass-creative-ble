@@ -15,6 +15,8 @@ been checked on those.
   - write without response: `9e0976dc-9dc0-4540-b836-5b4c3d1bfe19`
   - notify: `9e0976dc-9dc0-4440-b836-5b4c3d1bfe19`, one complete frame per notification
 - No pairing or unlock is needed ✅.
+- One client at a time ✅: while a computer was connected, Home Assistant's connection attempts
+  through a proxy with free slots timed out, and succeeded straight after it disconnected.
 - Leave `e49a1800-f69a-11e8-8eb2-f2801f1b9fd1` alone: the app never uses it, and it's probably
   the firmware-update channel.
 - The bar ignores connection attempts from resolvable private addresses (what iOS uses) but
