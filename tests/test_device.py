@@ -118,14 +118,11 @@ def test_mode_change_takes_the_modes_defaults_and_reports_once():
     assert updates == [DEFAULTS[3][1]]
 
 
-def test_mode_change_keeps_the_brightness():
+def test_mode_change_shows_the_brightness_the_bar_resets_to():
     device, bar, _ = make_device()
     run(device, device.set_led_mode(1, 3))
-    assert bar.brightness == 120  # the bar reset it to 175
-    assert device.state.led_brightness == 120
-    # Written right after the mode change, so the reset barely shows.
-    mode_change = bar.writes.index(p.Led.SET_PRESET_MODE)
-    assert bar.writes[mode_change + 1] == p.Led.SET_BRIGHTNESS
+    assert p.Led.SET_BRIGHTNESS not in bar.writes
+    assert device.state.led_brightness == bar.brightness == 175
 
 
 def test_painting_a_mode_without_colours_reports_once():
@@ -167,8 +164,8 @@ def test_operations_dont_interleave():
         await asyncio.gather(device.set_led_mode(1, 3), device.refresh())
 
     run(device, both())
-    # The poll's reads all come after the mode change's last write.
-    last_set = max(i for i, sub in enumerate(bar.writes) if sub == p.Led.SET_BRIGHTNESS)
+    # The poll's reads all come after the mode change.
+    last_set = max(i for i, sub in enumerate(bar.writes) if sub == p.Led.SET_PRESET_MODE)
     assert p.Led.SUPPORT not in bar.writes[:last_set]
 
 

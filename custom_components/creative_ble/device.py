@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections import deque
 from collections.abc import AsyncIterator, Callable
 
 from bleak.backends.device import BLEDevice
@@ -29,7 +28,6 @@ from .protocol import (
     led_preset_param_queries,
     parse,
     reply_key,
-    set_led_brightness,
     set_led_colors,
     set_led_preset_mode,
     state_queries,
@@ -54,9 +52,7 @@ class CreativeDevice:
         self._lock = asyncio.Lock()
         self._lock_owner: asyncio.Task[object] | None = None
         self._changed = False  # state changed during the operation holding the lock
-        # Several requests can wait for the same kind of reply (colours, speed and direction
-        # are all ACKed as 2B); the bar answers in order, so they're served first in, first out.
-        self._pending: dict[ReplyKey, deque[asyncio.Future[bytes]]] = {}
+        self._waiting: tuple[ReplyKey, asyncio.Future[bytes]] | None = None  # the request in flight
         self._idle_timer: asyncio.TimerHandle | None = None
         self._idle_task: asyncio.Task[None] | None = None
         self._state_callback: Callable[[], None] | None = None
@@ -102,44 +98,32 @@ class CreativeDevice:
                 if notify and self._changed:
                     self._notify_state()
 
-    async def execute(
-        self, *requests: Request, read_led_preset: bool | int = False, pipeline: bool = False
-    ) -> None:
+    async def execute(self, *requests: Request, read_led_preset: bool | int = False) -> None:
         """Send requests in order, waiting for each reply, then report state once.
 
-        With pipeline, write them all back to back and only then wait for the replies, so
-        the device applies them together. With read_led_preset, finish by reading a preset's
-        mode and parameters: the active one for True, or the given preset number.
+        With read_led_preset, finish by reading a preset's mode and parameters: the active
+        one for True, or the given preset number.
         """
         async with self.batch():
-            if pipeline:
-                await self._send_all(list(requests))
-            else:
-                for request in requests:
-                    await self._send_all([request])
+            for request in requests:
+                await self._send(request)
             preset = self.state.led_preset if read_led_preset is True else read_led_preset
             if preset:
-                await self._send_all([get_led_preset_mode(preset)])
+                await self._send(get_led_preset_mode(preset))
                 self.state.forget_led_params(preset)
                 mode = self.state.led_preset_modes.get(preset)
                 for query in led_preset_param_queries(preset, mode):
-                    await self._send_all([query])
+                    await self._send(query)
 
     async def set_led_mode(self, preset: int, mode: int) -> None:
-        """Change a preset's mode, keeping the brightness.
+        """Change a preset's mode, as the Creative app does.
 
-        Like in the Creative app, the preset takes the new mode's default colours, speed and
-        direction: the bar loads them on any mode change. It also resets the global
-        brightness to 175, which is written back along with the change.
+        The bar then loads the mode's default colours, speed and direction, and resets the
+        global brightness to 175, so those are read back.
         """
-        async with self.batch():
-            await self.execute(get_led(Led.GET_BRIGHTNESS))  # fresh, so nothing stale is restored
-            await self.execute(
-                set_led_preset_mode(preset, mode),
-                *self._brightness_restore(),
-                read_led_preset=preset,
-                pipeline=True,
-            )
+        await self.execute(
+            set_led_preset_mode(preset, mode), get_led(Led.GET_BRIGHTNESS), read_led_preset=preset
+        )
 
     async def set_led_color(self, preset: int, rgb: tuple[int, int, int]) -> None:
         """Paint every colour slot of a preset, switching it to static if its mode has none."""
@@ -151,12 +135,6 @@ class CreativeDevice:
             # The slot count depends on the model and mode (GS5: chasers 1, static 7).
             slots = len(colors.get(preset, [])) or 1
             await self.execute(set_led_colors(preset, [rgb] * slots), read_led_preset=preset)
-
-    def _brightness_restore(self) -> list[Request]:
-        """Writing the current brightness back (mode changes reset it), then reading it."""
-        if (brightness := self.state.led_brightness) is None:
-            return []
-        return [set_led_brightness(brightness), get_led(Led.GET_BRIGHTNESS)]
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()
@@ -173,43 +151,29 @@ class CreativeDevice:
             if not self._idle_timer:  # else something ran since, and set a new timer
                 await self._disconnect()
 
-    async def _send_all(self, requests: list[Request]) -> list[bytes | None]:
-        """Write the requests back to back, then wait for each reply in turn.
+    async def _send(self, request: Request) -> bytes | None:
+        """Write a request and wait for its reply.
 
-        Optional requests that get no reply give None; a NAK raises CommandError.
+        An optional request that gets no reply gives None; a NAK raises CommandError.
         """
         client = await self._ensure_connected()
-        loop = asyncio.get_running_loop()
-        futures = [loop.create_future() for _ in requests]
-        for request, future in zip(requests, futures, strict=True):
-            self._pending.setdefault(request.reply, deque()).append(future)
+        future: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
+        self._waiting = (request.reply, future)
+        timeout = OPTIONAL_REPLY_TIMEOUT if request.optional else REPLY_TIMEOUT
         try:
-            for request in requests:
-                await client.write_gatt_char(WRITE_UUID, request.data, response=False)
-            payloads: list[bytes | None] = []
-            for request, future in zip(requests, futures, strict=True):
-                timeout = OPTIONAL_REPLY_TIMEOUT if request.optional else REPLY_TIMEOUT
-                try:
-                    async with asyncio.timeout(timeout):
-                        payloads.append(await future)
-                except TimeoutError:
-                    if not request.optional:
-                        raise
-                    _LOGGER.debug("No reply to optional %s", request.data.hex(" "))
-                    payloads.append(None)
+            await client.write_gatt_char(WRITE_UUID, request.data, response=False)
+            async with asyncio.timeout(timeout):
+                payload = await future
+        except TimeoutError:
+            if not request.optional:
+                raise
+            _LOGGER.debug("No reply to optional %s", request.data.hex(" "))
+            return None
         finally:
-            for request, future in zip(requests, futures, strict=True):
-                waiting = self._pending.get(request.reply)
-                if waiting and future in waiting:
-                    waiting.remove(future)
-                if not waiting:
-                    self._pending.pop(request.reply, None)
-                if future.done() and not future.cancelled():
-                    future.exception()  # a disconnect fails them all; only the first is awaited
-        for request, payload in zip(requests, payloads, strict=True):
-            if request.is_set and payload is not None and payload[1] != 0:
-                raise CommandError(payload[0], payload[1])
-        return payloads
+            self._waiting = None
+        if request.is_set and payload[1] != 0:
+            raise CommandError(payload[0], payload[1])
+        return payload
 
     async def _ensure_connected(self) -> BleakClientWithServiceCache:
         if self._client and self._client.is_connected:
@@ -239,12 +203,10 @@ class CreativeDevice:
             return
         if cmd != Cmd.ACK:
             _LOGGER.debug("State update %#04x: %s", cmd, payload.hex(" "))
-        waiting = self._pending.get(reply_key(cmd, payload))
-        while waiting:
-            future = waiting.popleft()
+        if self._waiting and self._waiting[0] == reply_key(cmd, payload):
+            future = self._waiting[1]
             if not future.done():
                 future.set_result(payload)
-                break
         if not changed:
             return
         if self._lock_owner:
@@ -260,10 +222,8 @@ class CreativeDevice:
         _LOGGER.debug("Disconnected from %s", self.address)
         self._client = None
         self._cancel_idle_timer()
-        for waiting in self._pending.values():
-            for future in waiting:
-                if not future.done():
-                    future.set_exception(BleakError("disconnected"))
+        if self._waiting and not self._waiting[1].done():
+            self._waiting[1].set_exception(BleakError("disconnected"))
 
     def _schedule_idle_disconnect(self) -> None:
         self._cancel_idle_timer()

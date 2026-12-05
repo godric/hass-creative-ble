@@ -40,8 +40,8 @@ is very welcome.
 - *Colour N* changes one slot; turning it off paints it black. Slots the animation doesn't have
   show as unavailable (on the GS5: chasers has 1, peak meter 5, colour cycle and aurora
   none), and so do speed and direction for animations without them.
-- Changing the animation loads that animation's default colours, speed and direction, like
-  in the Creative app. Devices also reset the brightness then; the integration writes it back.
+- Changing the animation loads that animation's default colours, speed and direction, and
+  resets the brightness to 69%: that's what the devices do, in the Creative app too.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.
