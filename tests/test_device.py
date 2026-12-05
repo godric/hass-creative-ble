@@ -25,6 +25,7 @@ class FakeBar:
         self.mode = 11
         self.params = {1: [CYAN], 3: 4000, 4: (1, 1)}
         self.is_connected = True
+        self.writes = []  # LED sub-commands, in the order received
 
     def reply(self, cmd, payload):
         self.device._on_notify(None, bytearray(p.frame(cmd, payload)))
@@ -32,6 +33,7 @@ class FakeBar:
     async def write_gatt_char(self, _uuid, data, response):
         cmd, payload = p.parse(bytes(data))
         sub = payload[0]
+        self.writes.append(sub)
         if sub == p.Led.GET_PRESET:
             self.reply(cmd, bytes([sub, self.preset]))
         elif sub == p.Led.GET_PRESET_MODE:
@@ -108,3 +110,24 @@ def test_painting_a_mode_without_colours_reports_once():
     assert bar.mode == 3
     assert bar.params[1] == [(0, 0, 255)] * 7
     assert updates == [[(0, 0, 255)] * 7]
+
+
+def test_known_mode_is_changed_without_reading_its_defaults_first():
+    device, bar, _ = make_device()
+    run(device, device.set_led_mode(1, 3))  # first time: static is learned on the way
+    run(device, device.set_led_mode(1, 11))  # chasers was learned by the initial read
+    bar.writes.clear()
+    run(device, device.set_led_mode(1, 3))  # static is known now
+    first_write = bar.writes.index(p.Led.SET_PRESET_MODE)
+    # The colours follow the mode change directly, so the defaults barely show.
+    assert bar.writes[first_write + 1] == p.Led.SET_PARAM
+    assert bar.params[1] == [CYAN] * 7
+    assert device.state.led_mode_slots == {3: 7, 11: 1}
+
+
+def test_unknown_mode_is_learned_on_the_way():
+    device, bar, _ = make_device()
+    run(device, device.set_led_mode(1, 3))
+    after_mode = bar.writes[bar.writes.index(p.Led.SET_PRESET_MODE) + 1]
+    assert after_mode == p.Led.GET_PRESET_MODE  # read first, since static's slots weren't known
+    assert device.state.led_mode_params[3] == {p.LedParam.COLORS}

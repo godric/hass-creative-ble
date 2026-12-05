@@ -45,6 +45,10 @@ is very welcome.
   slots, and remembers values through animations that lack them (static → aurora → static
   keeps the colours, wave → static → wave the speed and direction) until Home Assistant
   restarts. Home Assistant only sees the end result, not the device's defaults in between.
+- The device itself always shows the new animation's default colours for an instant. To keep
+  that short, the integration reads every preset once at startup to learn what each animation
+  has, then sends the change and the values together; an animation it hasn't seen yet takes
+  one slower switch, which teaches it.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.

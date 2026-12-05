@@ -351,6 +351,10 @@ class CreativeState:
     led_remembered_colors: dict[int, list[RGB]] = field(default_factory=dict)
     led_remembered_speeds: dict[int, int] = field(default_factory=dict)
     led_remembered_directions: dict[int, str] = field(default_factory=dict)
+    # What each mode has, learned from reading presets: its parameters and colour slot count.
+    # Lets a mode change send everything at once instead of reading the defaults first.
+    led_mode_params: dict[int, set[int]] = field(default_factory=dict)
+    led_mode_slots: dict[int, int] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -375,6 +379,20 @@ class CreativeState:
     @property
     def led_direction(self) -> str | None:
         return self.led_preset_directions.get(self.led_preset or 0)
+
+    def learn_led_mode(self, preset: int) -> None:
+        """Record what the preset's mode has, from a complete read of its parameters."""
+        if (mode := self.led_preset_modes.get(preset)) is None:
+            return
+        params = set()
+        if colors := self.led_preset_colors.get(preset):
+            params.add(LedParam.COLORS)
+            self.led_mode_slots[mode] = len(colors)
+        if preset in self.led_preset_speeds:
+            params.add(LedParam.SPEED)
+        if preset in self.led_preset_directions:
+            params.add(LedParam.DIRECTION)
+        self.led_mode_params[mode] = params
 
     def forget_led_params(self, preset: int) -> None:
         """Drop a preset's parameters before re-reading them: a new mode may lack some."""
