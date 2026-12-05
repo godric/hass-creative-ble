@@ -1569,7 +1569,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/fe/45/726ea93f1614cedc4
 
 [[package]]
 name = "hass-creative-ble"
-version = "0.5.4a2"
+version = "0.5.4"
 source = { virtual = "." }
 
 [package.dev-dependencies]
