@@ -1,6 +1,6 @@
 """Frames below were captured from a real GS5 on 2026-12-05."""
 
-import gs5_protocol as p
+import creative_protocol as p
 import pytest
 
 
@@ -45,7 +45,7 @@ def test_replies_match_their_requests(request_, reply):
 
 
 def test_state_from_captured_replies():
-    state = p.GS5State()
+    state = p.CreativeState()
     for reply in [
         "6a42040060604200",
         "6a3a07001f010600000000",
@@ -75,7 +75,7 @@ def test_state_from_captured_replies():
 
 
 def test_apply_reports_changes_only():
-    state = p.GS5State()
+    state = p.CreativeState()
     assert state.apply(*p.parse(h("6a8102000001"))) is True
     assert state.apply(*p.parse(h("6a8102000001"))) is False
     assert state.apply(*p.parse(h("6a0203008100" + "01"))) is False  # ACKs carry no state
@@ -83,7 +83,7 @@ def test_apply_reports_changes_only():
 
 def test_short_payload_is_a_protocol_error():
     with pytest.raises(p.ProtocolError):
-        p.GS5State().apply(p.Cmd.FEATURES, b"\x01")
+        p.CreativeState().apply(p.Cmd.FEATURES, b"\x01")
 
 
 def test_led_color_and_mode_frames():
@@ -106,7 +106,7 @@ def test_led_param_replies_are_keyed_per_preset_and_type():
 
 
 def test_led_colors_parse_as_abgr():
-    state = p.GS5State()
+    state = p.CreativeState()
     state.apply(*p.parse(h("6a3a02002e05")))
     state.apply(*p.parse(h("6a3a03002a0504")))
     state.apply(
@@ -135,7 +135,7 @@ def test_led_speed_and_direction():
     assert p.set_led_direction(1, "bounce").data == h("6a3a05002b01040101")
     assert p.set_led_direction(5, "right_to_left").data == h("6a3a05002b05040200")
 
-    state = p.GS5State()
+    state = p.CreativeState()
     for reply in ["6a3a02002e01", "6a3a05002c0103a00f", "6a3a05002c01040101", "6a3a05002c05040100"]:
         state.apply(*p.parse(h(reply)))
     assert (state.led_speed, state.led_direction) == (4000, "bounce")
@@ -163,7 +163,7 @@ def test_fit_colors_repeats_or_trims():
 
 
 def test_colors_are_remembered_across_modes_without_any():
-    state = p.GS5State()
+    state = p.CreativeState()
     state.apply(*p.parse(h("6a3a08002c010101ff0000ff")))
     state.forget_led_params(1)  # e.g. switched to aurora, which has no colours
     state.apply(*p.parse(h("6a3a04002c010101")))  # an empty colour list doesn't erase it

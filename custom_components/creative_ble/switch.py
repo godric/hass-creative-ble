@@ -10,32 +10,32 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import protocol as p
-from .coordinator import GS5ConfigEntry, GS5Coordinator
-from .entity import GS5Entity
+from .coordinator import CreativeConfigEntry, CreativeCoordinator
+from .entity import CreativeEntity
 
 PARALLEL_UPDATES = 1
 
 
 @dataclass(frozen=True, kw_only=True)
-class GS5SwitchDescription(SwitchEntityDescription):
-    feature: p.Feature | None
-    value_fn: Callable[[p.GS5State], bool | None]
+class CreativeSwitchDescription(SwitchEntityDescription):
+    feature: p.Feature
+    value_fn: Callable[[p.CreativeState], bool | None]
     set_fn: Callable[[bool], p.Request]
     read_back: p.Request
 
 
 SWITCHES = (
-    GS5SwitchDescription(
+    CreativeSwitchDescription(
         key="super_wide",
         feature=p.Feature.SUPER_WIDE,
         value_fn=lambda s: s.super_wide_on,
         set_fn=p.set_super_wide_on,
         read_back=p.get_super_wide(p.SuperWide.GET_ON),
     ),
-    GS5SwitchDescription(
+    CreativeSwitchDescription(
         key="display",
         entity_category=EntityCategory.CONFIG,
-        feature=None,  # the GS5 doesn't advertise its display in the feature bits
+        feature=p.Feature.DISPLAY_BRIGHTNESS,  # the GS5's front display
         value_fn=lambda s: s.display_on,
         set_fn=p.set_display_on,
         read_back=p.get_display(),
@@ -44,20 +44,24 @@ SWITCHES = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: GS5ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: CreativeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        GS5Switch(coordinator, description)
+        CreativeSwitch(coordinator, description)
         for description in SWITCHES
-        if description.feature is None or coordinator.data.has(description.feature)
+        if coordinator.data.has(description.feature)
     )
 
 
-class GS5Switch(GS5Entity, SwitchEntity):
-    entity_description: GS5SwitchDescription
+class CreativeSwitch(CreativeEntity, SwitchEntity):
+    entity_description: CreativeSwitchDescription
 
-    def __init__(self, coordinator: GS5Coordinator, description: GS5SwitchDescription) -> None:
+    def __init__(
+        self, coordinator: CreativeCoordinator, description: CreativeSwitchDescription
+    ) -> None:
         super().__init__(coordinator, description.key)
         self.entity_description = description
 

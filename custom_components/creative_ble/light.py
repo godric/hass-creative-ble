@@ -14,38 +14,39 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import protocol as p
-from .coordinator import GS5ConfigEntry, GS5Coordinator
-from .entity import GS5Entity
+from .coordinator import CreativeConfigEntry, CreativeCoordinator
+from .entity import CreativeEntity
 
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: GS5ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: CreativeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     if coordinator.data.has(p.Feature.LED):
         async_add_entities(
             [
-                GS5Lighting(coordinator, "lighting"),
-                *(GS5ColorSlot(coordinator, i) for i in range(p.LED_STATIC_SLOTS)),
+                CreativeLighting(coordinator, "lighting"),
+                *(CreativeColorSlot(coordinator, i) for i in range(p.LED_MAX_SLOTS)),
             ]
         )
 
 
-def _effect(preset: int) -> str:
-    return f"Preset {preset}"
+class CreativeLighting(CreativeEntity, LightEntity):
+    """The device's main entity: lighting on/off, brightness, one colour, and the animation.
 
-
-class GS5Lighting(GS5Entity, LightEntity):
-    """The RGB lighting: on/off, brightness, colour, and the stored presets as effects.
-
-    Colour applies to the active preset and is saved in it, like in the Creative app.
+    Colour and animation apply to the active preset and are saved in it, like in the
+    Creative app; the preset itself is picked with the Lighting preset select.
     """
 
+    _attr_name = None  # the device's main feature, named after the device
     _attr_color_mode = ColorMode.RGB
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_supported_features = LightEntityFeature.EFFECT
+    _attr_effect_list = list(p.LED_MODES.values())
 
     @property
     def is_on(self) -> bool | None:
@@ -62,53 +63,34 @@ class GS5Lighting(GS5Entity, LightEntity):
         return colors[0] if colors and self.state_data.led_mode in p.LED_COLOR_MODES else None
 
     @property
-    def effect_list(self) -> list[str]:
-        return [_effect(i) for i in range(1, (self.state_data.led_preset_count or 6) + 1)]
-
-    @property
     def effect(self) -> str | None:
-        preset = self.state_data.led_preset
-        return _effect(preset) if preset else None
+        return p.LED_MODES.get(self.state_data.led_mode or 0)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_run(self._turn_on(**kwargs))
+
+    async def _turn_on(self, **kwargs: Any) -> None:
+        device = self.coordinator.device
         requests = [p.set_led_on(True)]
         if (brightness := kwargs.get(ATTR_BRIGHTNESS)) is not None:
             requests.append(p.set_led_brightness(brightness))
-        preset = self.state_data.led_preset
+        # The device doesn't announce every change, so read back what was set.
+        requests += [p.get_led(p.Led.GET_ON), p.get_led(p.Led.GET_BRIGHTNESS)]
+        await device.execute(*requests)
+        if not (preset := self.state_data.led_preset):
+            return
         if (effect := kwargs.get(ATTR_EFFECT)) in self.effect_list:
-            preset = self.effect_list.index(effect) + 1
-            requests.append(p.set_led_preset(preset))
-        if (rgb := kwargs.get(ATTR_RGB_COLOR)) is not None and preset:
-            # Picking a preset and a colour together: that preset's mode isn't known yet.
-            mode = None if effect is not None else self.state_data.led_mode
-            requests += self._color_requests(preset, mode, tuple(rgb))
-        # The bar doesn't announce every change, so read back what was set.
-        requests += [
-            p.get_led(p.Led.GET_ON),
-            p.get_led(p.Led.GET_BRIGHTNESS),
-            p.get_led(p.Led.GET_PRESET),
-        ]
-        await self.coordinator.async_execute(*requests, read_led_preset=True)
-
-    def _color_requests(
-        self, preset: int, mode: int | None, rgb: tuple[int, int, int]
-    ) -> list[p.Request]:
-        """Paint every colour slot of the preset, keeping its mode when it has colours."""
-        if mode in p.LED_COLOR_MODES:
-            slots = len(self.state_data.led_colors) or p.LED_STATIC_SLOTS
-            return [p.set_led_colors(preset, [rgb] * slots)]
-        # No colours to paint (or unknown mode): switch to static, one colour per zone.
-        return [
-            p.set_led_preset_mode(preset, p.LED_STATIC),
-            p.set_led_colors(preset, [rgb] * p.LED_STATIC_SLOTS),
-        ]
+            mode = next(k for k, v in p.LED_MODES.items() if v == effect)
+            await device.set_led_mode(preset, mode)
+        if (rgb := kwargs.get(ATTR_RGB_COLOR)) is not None:
+            await device.set_led_color(preset, tuple(rgb))
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_execute(p.set_led_on(False), p.get_led(p.Led.GET_ON))
 
 
-class GS5ColorSlot(GS5Entity, LightEntity):
-    """One colour of the active preset: a segment of the bar in static mode, else a palette entry.
+class CreativeColorSlot(CreativeEntity, LightEntity):
+    """One colour of the active preset: a segment of the GS5 in static mode, else a palette entry.
 
     Brightness is the colour's own intensity (the bar has one overall brightness, on the
     Lighting entity), and off paints the slot black.
@@ -116,8 +98,10 @@ class GS5ColorSlot(GS5Entity, LightEntity):
 
     _attr_color_mode = ColorMode.RGB
     _attr_supported_color_modes = {ColorMode.RGB}
+    # Fine-grained control for the device page and automations, not for dashboards.
+    _attr_entity_registry_visible_default = False
 
-    def __init__(self, coordinator: GS5Coordinator, index: int) -> None:
+    def __init__(self, coordinator: CreativeCoordinator, index: int) -> None:
         super().__init__(coordinator, f"color_{index + 1}")
         self._index = index
         self._attr_translation_key = "color"

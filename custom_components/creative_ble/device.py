@@ -1,4 +1,4 @@
-"""BLE client for the GS5: connect on demand, match replies to requests, drop idle links."""
+"""BLE client for a Creative device: connect on demand, match replies to requests, drop idle links."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from .protocol import (
+    LED_COLOR_MODES,
+    LED_STATIC,
     NOTIFY_UUID,
     STATE_QUERIES,
     WRITE_UUID,
     Cmd,
     CommandError,
-    GS5State,
+    CreativeState,
     ProtocolError,
     ReplyKey,
     Request,
@@ -39,10 +41,10 @@ OPTIONAL_REPLY_TIMEOUT = 1.5
 IDLE_DISCONNECT = 30.0
 
 
-class GS5Device:
+class CreativeDevice:
     def __init__(self, ble_device: BLEDevice) -> None:
         self._ble_device = ble_device
-        self.state = GS5State()
+        self.state = CreativeState()
         self._client: BleakClientWithServiceCache | None = None
         self._connect_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
@@ -106,6 +108,17 @@ class GS5Device:
             restore.append(set_led_direction(preset, direction))
         if restore:
             await self.execute(*restore, read_led_preset=True)
+
+    async def set_led_color(self, preset: int, rgb: tuple[int, int, int]) -> None:
+        """Paint every colour slot of a preset, switching it to static if its mode has none."""
+        state = self.state
+        if preset == state.led_preset:
+            await self.execute(read_led_preset=True)
+        if state.led_preset_modes.get(preset) not in LED_COLOR_MODES:
+            await self.set_led_mode(preset, LED_STATIC)
+        # The slot count depends on the model and mode (GS5: chasers 1, static 7).
+        slots = len(state.led_preset_colors.get(preset, [])) or 1
+        await self.execute(set_led_colors(preset, [rgb] * slots), read_led_preset=True)
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()

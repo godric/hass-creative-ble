@@ -5,21 +5,23 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import protocol as p
-from .coordinator import GS5ConfigEntry
-from .entity import GS5Entity
+from .coordinator import CreativeConfigEntry
+from .entity import CreativeEntity
 
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: GS5ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: CreativeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     if coordinator.data.has(p.Feature.LED):
-        async_add_entities([GS5AnimationSpeed(coordinator, "animation_speed")])
+        async_add_entities([CreativeAnimationSpeed(coordinator, "animation_speed")])
 
 
-class GS5AnimationSpeed(GS5Entity, NumberEntity):
+class CreativeAnimationSpeed(CreativeEntity, NumberEntity):
     """The active preset's animation speed, 1 (slowest, 6 s) to 7 (fastest, 0.25 s)."""
 
     _attr_native_min_value = 1

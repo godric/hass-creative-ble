@@ -3,7 +3,7 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "Pick the soundbar to set up.",
+        "description": "Pick the device to set up.",
         "data": {
           "address": "Device"
         }
@@ -13,14 +13,28 @@
       }
     },
     "abort": {
-      "already_configured": "This soundbar is already set up.",
-      "no_devices_found": "No Sound Blaster GS5 found. Make sure it's powered on and within range of a Bluetooth adapter or proxy."
+      "already_configured": "This device is already set up.",
+      "no_devices_found": "No supported Creative device found. Make sure it's powered on and within range of a Bluetooth adapter or proxy.",
+      "not_supported": "This device isn't supported."
     }
   },
   "entity": {
     "light": {
       "lighting": {
-        "name": "Lighting"
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "color_cycle": "Colour cycle",
+              "static": "Static",
+              "wave": "Wave",
+              "morph": "Morph",
+              "aurora": "Aurora",
+              "glowing": "Glowing",
+              "peak_meter": "Peak meter",
+              "chasers": "Chasers"
+            }
+          }
+        }
       },
       "color": {
         "name": "Colour {index}"
@@ -55,25 +69,25 @@
           "auracast": "Auracast"
         }
       },
-      "lighting_mode": {
-        "name": "Lighting mode",
-        "state": {
-          "color_cycle": "Colour cycle",
-          "static": "Static",
-          "wave": "Wave",
-          "morph": "Morph",
-          "aurora": "Aurora",
-          "glowing": "Glowing",
-          "peak_meter": "Peak meter",
-          "chasers": "Chasers"
-        }
-      },
       "animation_direction": {
         "name": "Animation direction",
         "state": {
           "left_to_right": "Left to right",
           "right_to_left": "Right to left",
           "bounce": "Bounce"
+        }
+      },
+      "lighting_preset": {
+        "name": "Lighting preset",
+        "state": {
+          "1": "Preset 1",
+          "2": "Preset 2",
+          "3": "Preset 3",
+          "4": "Preset 4",
+          "5": "Preset 5",
+          "6": "Preset 6",
+          "7": "Preset 7",
+          "8": "Preset 8"
         }
       }
     },

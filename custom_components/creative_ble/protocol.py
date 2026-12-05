@@ -1,4 +1,7 @@
-"""Creative Sound Blaster GS5 BLE control protocol.
+"""BLE control protocol of Creative devices built on Actions Semiconductor chips.
+
+The Sound Blaster GS5 and the Pebble X / X Plus / Nova share it in the Creative app; it was
+verified on a GS5.
 
 Pure Python with no Home Assistant imports, so it can be tested and scripted on its own.
 See docs/PROTOCOL.md for the wire format and how each command was verified.
@@ -10,7 +13,21 @@ import struct
 from dataclasses import dataclass, field
 from enum import IntEnum
 
-LOCAL_NAME = "BLE MF8470"
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    model_id: str
+    verified: bool  # tested on real hardware
+
+
+# By advertised name, as listed for the Actions chip family in the Creative app.
+MODELS = {
+    "BLE MF8470": Model("Sound Blaster GS5", "MF8470", verified=True),
+    "BLE MF1715": Model("Pebble X", "MF1715", verified=False),
+    "BLE MF0495": Model("Pebble X Plus", "MF0495", verified=False),
+    "BLE MF1720": Model("Pebble Nova", "MF1720", verified=False),
+}
 SERVICE_UUID = "9e0976dc-9dc0-4340-b836-5b4c3d1bfe19"
 WRITE_UUID = "9e0976dc-9dc0-4540-b836-5b4c3d1bfe19"  # write without response
 NOTIFY_UUID = "9e0976dc-9dc0-4440-b836-5b4c3d1bfe19"
@@ -100,8 +117,9 @@ LED_MODES = {
 }
 # Modes whose look comes from a colour list; colour cycle and aurora use a fixed palette.
 LED_COLOR_MODES = {3, 4, 7, 9, 10, 11}
-# Colour slots per preset in static mode, one per segment of the bar (7, per the app).
-LED_STATIC_SLOTS = 7
+# Most colour slots a preset has: 7 on the GS5 (static mode, one per segment of the bar).
+# Other models report their own count when read.
+LED_MAX_SLOTS = 7
 # Modes with an animation speed / direction, from the presets of a real bar. Morph is a
 # guess for speed; reads are optional, so a wrong guess only hides the entity.
 LED_SPEED_MODES = {1, 4, 7, 8, 9, 11}
@@ -318,7 +336,7 @@ STATE_QUERIES: tuple[Request, ...] = (
 
 
 @dataclass
-class GS5State:
+class CreativeState:
     features: int | None = None
     led_on: bool | None = None
     led_brightness: int | None = None

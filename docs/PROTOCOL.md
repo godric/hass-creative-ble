@@ -1,8 +1,12 @@
-# GS5 BLE protocol
+# Creative BLE protocol (Actions chip family)
 
-Worked out by decompiling the Creative Android app (`com.creative.apps.creative` 2.11.08,
-where the GS5 is codename *Vezel5R*) and checking each command against a real bar
-(firmware as of December 2026). ✅ means it was sent to a real bar and behaved as described.
+Worked out by decompiling the Creative Android app (`com.creative.apps.creative` 2.11.08) and
+checking each command against a real Sound Blaster GS5 (codename *Vezel5R*, firmware as of
+December 2026). ✅ means it was sent to a real GS5 and behaved as described.
+
+The app uses the same transport, framing and lighting commands for the Pebble X
+(`BLE MF1715`), Pebble X Plus (`BLE MF0495`) and Pebble Nova (`BLE MF1720`). Nothing below has
+been checked on those.
 
 ## Transport
 

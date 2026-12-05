@@ -5,28 +5,30 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import protocol as p
-from .coordinator import GS5ConfigEntry
-from .entity import GS5Entity
+from .coordinator import CreativeConfigEntry
+from .entity import CreativeEntity
 
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: GS5ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+    hass: HomeAssistant,
+    entry: CreativeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     entities: list[SelectEntity] = []
     if coordinator.data.has(p.Feature.SUPER_WIDE):
-        entities.append(GS5SuperWideMode(coordinator, "super_wide_mode"))
+        entities.append(CreativeSuperWideMode(coordinator, "super_wide_mode"))
     if coordinator.data.has(p.Feature.OUTPUT_TARGET):
-        entities.append(GS5Output(coordinator, "output"))
+        entities.append(CreativeOutput(coordinator, "output"))
     if coordinator.data.has(p.Feature.LED):
-        entities.append(GS5LightingMode(coordinator, "lighting_mode"))
-        entities.append(GS5AnimationDirection(coordinator, "animation_direction"))
+        entities.append(CreativeLightingPreset(coordinator, "lighting_preset"))
+        entities.append(CreativeAnimationDirection(coordinator, "animation_direction"))
     async_add_entities(entities)
 
 
-class GS5SuperWideMode(GS5Entity, SelectEntity):
+class CreativeSuperWideMode(CreativeEntity, SelectEntity):
     _attr_options = list(p.SUPER_WIDE_MODES.values())
 
     @property
@@ -43,7 +45,7 @@ class GS5SuperWideMode(GS5Entity, SelectEntity):
         )
 
 
-class GS5Output(GS5Entity, SelectEntity):
+class CreativeOutput(CreativeEntity, SelectEntity):
     """Speakers or headphones."""
 
     @property
@@ -60,23 +62,25 @@ class GS5Output(GS5Entity, SelectEntity):
         await self.coordinator.async_execute(p.set_output(mask), p.get_output(p.Output.GET))
 
 
-class GS5LightingMode(GS5Entity, SelectEntity):
-    """The animation of the active lighting preset, saved in that preset."""
+class CreativeLightingPreset(CreativeEntity, SelectEntity):
+    """Which of the device's stored lighting presets is active (6 on the GS5)."""
 
-    _attr_options = list(p.LED_MODES.values())
+    @property
+    def options(self) -> list[str]:
+        return [str(i) for i in range(1, (self.state_data.led_preset_count or 6) + 1)]
 
     @property
     def current_option(self) -> str | None:
-        return p.LED_MODES.get(self.state_data.led_mode or 0)
+        preset = self.state_data.led_preset
+        return str(preset) if preset else None
 
     async def async_select_option(self, option: str) -> None:
-        if not (preset := self.state_data.led_preset):
-            return
-        mode = next(k for k, v in p.LED_MODES.items() if v == option)
-        await self.coordinator.async_set_led_mode(preset, mode)
+        await self.coordinator.async_execute(
+            p.set_led_preset(int(option)), p.get_led(p.Led.GET_PRESET), read_led_preset=True
+        )
 
 
-class GS5AnimationDirection(GS5Entity, SelectEntity):
+class CreativeAnimationDirection(CreativeEntity, SelectEntity):
     """Which way the active preset's animation runs (chasers and wave only)."""
 
     _attr_options = list(p.LED_DIRECTIONS)

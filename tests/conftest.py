@@ -4,9 +4,9 @@ import importlib.util
 import sys
 from pathlib import Path
 
-PROTOCOL = Path(__file__).parents[1] / "custom_components" / "creative_gs5" / "protocol.py"
+PROTOCOL = Path(__file__).parents[1] / "custom_components" / "creative_ble" / "protocol.py"
 
-spec = importlib.util.spec_from_file_location("gs5_protocol", PROTOCOL)
+spec = importlib.util.spec_from_file_location("creative_protocol", PROTOCOL)
 module = importlib.util.module_from_spec(spec)
-sys.modules["gs5_protocol"] = module
+sys.modules["creative_protocol"] = module
 spec.loader.exec_module(module)

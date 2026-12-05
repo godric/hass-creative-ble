@@ -1,34 +1,49 @@
-# Creative Sound Blaster GS5 for Home Assistant
+# Creative Bluetooth speakers for Home Assistant
 
-A custom integration that controls the Creative Sound Blaster GS5 soundbar over Bluetooth Low
-Energy. It reverse-engineers the protocol the Creative app uses; it isn't affiliated with or
-supported by Creative.
+A custom integration that controls Creative speakers and soundbars over Bluetooth Low Energy.
+It reverse-engineers the protocol the Creative app uses; it isn't affiliated with or supported
+by Creative.
 
-## What it exposes
+## Devices
+
+| Device | Advertised as | Status |
+|---|---|---|
+| Sound Blaster GS5 | `BLE MF8470` | Tested |
+| Pebble X | `BLE MF1715` | Untested: same chip and protocol in the Creative app |
+| Pebble X Plus | `BLE MF0495` | Untested: same chip and protocol in the Creative app |
+| Pebble Nova | `BLE MF1720` | Untested: same chip and protocol in the Creative app |
+
+Entities are created from the features each device reports, so a device only gets what it
+has. If you own one of the untested devices, an issue saying what works (or a debug log)
+is very welcome.
+
+## Entities
 
 | Entity | What it does |
 |---|---|
-| Light: Lighting | RGB lighting on/off, overall brightness, one colour for the whole bar, and the six stored presets as effects |
-| Select: Lighting mode | The active preset's animation: static, wave, chasers, glowing, peak meter, morph, aurora, colour cycle |
-| Light: Colour 1–7 | Each colour of the active preset: the bar's 7 segments in static mode, the animation's palette otherwise |
+| Light (the device's main entity) | Lighting on/off, overall brightness, one colour for all of it, and the animation as the effect: static, wave, chasers, glowing, peak meter, morph, aurora, colour cycle |
+| Select: Lighting preset | Which of the stored lighting presets is active (6 on the GS5) |
 | Number: Animation speed | 1 (slowest, 6 s per cycle) to 7 (fastest, 0.25 s), for modes that animate |
 | Select: Animation direction | Left to right, right to left, or bounce (chasers and wave) |
-| Switch: Super Wide | Super Wide on/off |
-| Select: Super Wide mode | Near field / far field (selecting one also turns Super Wide on) |
-| Select: Output | Speakers / headphones |
-| Switch: Display | The front display on/off |
+| Light: Colour 1–7 | Each colour of the active preset: the GS5's 7 segments in static mode, the animation's palette otherwise. Hidden from dashboards by default |
+| Switch: Super Wide | GS5: Super Wide on/off |
+| Select: Super Wide mode | GS5: near field / far field (selecting one also turns Super Wide on) |
+| Select: Output | GS5: speakers / headphones |
+| Switch: Display | GS5: the front display on/off |
 
-Lighting changes apply to the active preset and are saved in it, like in the Creative app.
-Picking a colour on *Lighting* paints all of the preset's colour slots; if its mode has a fixed
-palette (colour cycle, aurora), the preset switches to static first. *Colour N* changes one
-slot; turning it off paints it black. Slots the mode doesn't have (chasers has 1, peak meter 5,
-colour cycle and aurora none) show as unavailable, as do speed and direction for modes without
-them.
+### Lighting
 
-The bar resets a preset's colours, speed and direction when its mode changes; the integration
-writes them back afterwards, repeating colours to fill the new mode's slots. It also remembers
-colours through modes that have none (static → aurora → static keeps them), until Home
-Assistant restarts.
+- Colour and animation apply to the active preset and are saved in it, like in the Creative
+  app.
+- Picking a colour on the main light paints every colour slot of the preset. If its animation
+  has a fixed palette (colour cycle, aurora), the preset switches to static first.
+- *Colour N* changes one slot; turning it off paints it black. Slots the animation doesn't have
+  show as unavailable (on the GS5: chasers has 1, peak meter 5, colour cycle and aurora
+  none), and so do speed and direction for animations without them.
+- Devices reset a preset's colours, speed and direction when its animation changes. The
+  integration writes them back afterwards, repeating colours to fill the new animation's
+  slots, and remembers colours through animations that have none (static → aurora → static
+  keeps them) until Home Assistant restarts.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.
@@ -37,29 +52,34 @@ switching, power, and the beat-reaction settings.
 
 - Home Assistant 2025.6 or newer with Bluetooth: a local adapter or an
   [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) with
-  `active: true`, within range of the bar.
-- The bar advertises as `BLE MF8470` and is discovered automatically.
+  `active: true`, within range of the device.
+- Devices are discovered automatically by their advertised name.
 
 ## Install
 
 With HACS: add this repository as a custom repository (type *Integration*), install
-**Creative Sound Blaster GS5**, then restart Home Assistant.
+**Creative Bluetooth speakers**, then restart Home Assistant.
 
-By hand: copy `custom_components/creative_gs5` into your Home Assistant `config/custom_components/`
+By hand: copy `custom_components/creative_ble` into your Home Assistant `config/custom_components/`
 and restart.
 
 Then accept the discovered device under *Settings → Devices & services*, or add it from
 *Add integration*.
+
+### Upgrading from `creative_gs5`
+
+The integration was renamed from *Creative Sound Blaster GS5* (`creative_gs5`). Remove the old
+integration entry and its HACS download, install this one, and add the device again.
 
 ## How it behaves
 
 - The integration connects when it needs to, then drops the link after 30 seconds idle so it
   doesn't hold one of the proxy's few connection slots.
 - It polls every 5 minutes. Changes made from Home Assistant show up right away; changes made
-  with the bar's own buttons show up on the next poll.
-- No pairing is needed. The Creative iOS app may stop connecting to the bar, because the bar
-  ignores connections from iOS's private addresses; this integration connects the way an
-  ESPHome proxy or a computer does, with a fixed address.
+  with the device's own buttons show up on the next poll.
+- No pairing is needed. The Creative iOS app may stop connecting to a GS5, because it ignores
+  connections from iOS's private addresses; this integration connects the way an ESPHome
+  proxy or a computer does, with a fixed address.
 
 ## Development
 
@@ -69,6 +89,7 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-`scripts/gs5.py` talks to the bar straight from a computer (`scan`, `state`, `raw` frames),
-which is handy for figuring out more of the protocol. [docs/PROTOCOL.md](docs/PROTOCOL.md)
-documents the protocol and what has been verified on a real bar.
+`scripts/creative.py` talks to a device straight from a computer (`scan`, `state`, `raw`
+frames), which is handy for figuring out more of the protocol.
+[docs/PROTOCOL.md](docs/PROTOCOL.md) documents the protocol and what has been verified on a
+real GS5.

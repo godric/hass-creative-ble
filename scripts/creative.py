@@ -1,8 +1,8 @@
-"""Talk to a GS5 from a computer, for debugging and reverse engineering.
+"""Talk to a Creative BLE device from a computer, for debugging and reverse engineering.
 
-    uv run scripts/gs5.py scan
-    uv run scripts/gs5.py state <address>
-    uv run scripts/gs5.py raw <address> 6a420000 6a3a010028 ...
+    uv run scripts/creative.py scan
+    uv run scripts/creative.py state <address>
+    uv run scripts/creative.py raw <address> 6a420000 6a3a010028 ...
 
 On macOS the address is the CoreBluetooth UUID that `scan` prints.
 """
@@ -14,21 +14,21 @@ from pathlib import Path
 
 from bleak import BleakClient, BleakScanner
 
-PROTOCOL = Path(__file__).parents[1] / "custom_components" / "creative_gs5" / "protocol.py"
-spec = importlib.util.spec_from_file_location("gs5_protocol", PROTOCOL)
+PROTOCOL = Path(__file__).parents[1] / "custom_components" / "creative_ble" / "protocol.py"
+spec = importlib.util.spec_from_file_location("creative_protocol", PROTOCOL)
 p = importlib.util.module_from_spec(spec)
-sys.modules["gs5_protocol"] = p  # dataclasses look their module up here
+sys.modules["creative_protocol"] = p  # dataclasses look their module up here
 spec.loader.exec_module(p)
 
 
 async def scan() -> None:
     for device in await BleakScanner.discover(timeout=10):
-        if device.name == p.LOCAL_NAME:
-            print(device.address, device.name)
+        if model := p.MODELS.get(device.name or ""):
+            print(device.address, device.name, model.name)
 
 
-async def send(address: str, frames: list[bytes]) -> p.GS5State:
-    state = p.GS5State()
+async def send(address: str, frames: list[bytes]) -> p.CreativeState:
+    state = p.CreativeState()
 
     def on_notify(_char, data: bytearray) -> None:
         print("  <-", data.hex(" "))

@@ -1,0 +1,35 @@
+{
+  "domain": "creative_ble",
+  "name": "Creative Bluetooth speakers",
+  "bluetooth": [
+    {
+      "local_name": "BLE MF8470",
+      "connectable": true
+    },
+    {
+      "local_name": "BLE MF1715",
+      "connectable": true
+    },
+    {
+      "local_name": "BLE MF0495",
+      "connectable": true
+    },
+    {
+      "local_name": "BLE MF1720",
+      "connectable": true
+    }
+  ],
+  "codeowners": [
+    "@godric"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/godric/hass-creative-ble",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/godric/hass-creative-ble/issues",
+  "requirements": [],
+  "version": "0.5.0"
+}
