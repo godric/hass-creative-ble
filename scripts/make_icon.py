@@ -49,7 +49,13 @@ for i in range(7):
     a = x0 + i * (w + gap)
     d.rounded_rectangle(P([(a, y0), (a + w, y1)]), radius=6 * s, fill="white")
 
+# Brand images are trimmed: crop to the house, then centre it on a square canvas.
+img = img.crop(img.getbbox())
+side = max(img.size)
+square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+
 out.mkdir(parents=True, exist_ok=True)
 for size, name in ((256, "icon.png"), (512, "icon@2x.png")):
-    img.resize((size, size), Image.LANCZOS).save(out / name, optimize=True)
+    square.resize((size, size), Image.LANCZOS).save(out / name, optimize=True)
 print("ok")

@@ -19,10 +19,17 @@
       "connectable": true
     }
   ],
+  "categories": [
+    "media_entertainment.speakers_audio",
+    "lighting.led_strips_controllers"
+  ],
   "codeowners": [
     "@godric"
   ],
   "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
   "dependencies": [
     "bluetooth_adapters"
   ],
