@@ -20,6 +20,8 @@ async def async_setup_entry(
         entities.append(GS5SuperWideMode(coordinator, "super_wide_mode"))
     if coordinator.data.has(p.Feature.OUTPUT_TARGET):
         entities.append(GS5Output(coordinator, "output"))
+    if coordinator.data.has(p.Feature.LED):
+        entities.append(GS5LightingMode(coordinator, "lighting_mode"))
     async_add_entities(entities)
 
 
@@ -55,3 +57,22 @@ class GS5Output(GS5Entity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         mask = next(k for k, v in p.OUTPUTS.items() if v == option)
         await self.coordinator.async_execute(p.set_output(mask), p.get_output(p.Output.GET))
+
+
+class GS5LightingMode(GS5Entity, SelectEntity):
+    """The animation of the active lighting preset, saved in that preset."""
+
+    _attr_options = list(p.LED_MODES.values())
+
+    @property
+    def current_option(self) -> str | None:
+        return p.LED_MODES.get(self.state_data.led_mode or 0)
+
+    async def async_select_option(self, option: str) -> None:
+        if not (preset := self.state_data.led_preset):
+            return
+        mode = next(k for k, v in p.LED_MODES.items() if v == option)
+        # The bar resets the preset's colours to the new mode's defaults.
+        await self.coordinator.async_execute(
+            p.set_led_preset_mode(preset, mode), read_led_preset=True
+        )

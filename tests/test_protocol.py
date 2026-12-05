@@ -84,3 +84,42 @@ def test_apply_reports_changes_only():
 def test_short_payload_is_a_protocol_error():
     with pytest.raises(p.ProtocolError):
         p.GS5State().apply(p.Cmd.FEATURES, b"\x01")
+
+
+def test_led_color_and_mode_frames():
+    # Both were sent to the bar and acknowledged.
+    assert p.set_led_colors(1, [(255, 0, 0)]).data == h("6a3a08002b010101ff0000ff")
+    assert p.set_led_colors(1, [(255, 0, 0)] * 7).data == h("6a3a20002b010101" + "ff0000ff" * 7)
+    assert p.set_led_preset_mode(1, p.LED_STATIC).data == h("6a3a0300290103")
+    assert p.get_led_colors(5).data == h("6a3a03002c0501")
+    assert p.get_led_colors(5).optional
+
+
+def test_led_param_replies_are_keyed_per_preset_and_type():
+    colors = p.parse(h("6a3a08002c010101ffe5e500"))
+    speed = p.parse(h("6a3a05002c0103a00f"))
+    assert p.reply_key(*colors) == p.get_led_colors(1).reply
+    assert p.reply_key(*speed) != p.get_led_colors(1).reply
+    assert p.reply_key(*colors) != p.get_led_colors(2).reply
+    mode = p.parse(h("6a3a03002a0504"))
+    assert p.reply_key(*mode) == p.get_led_preset_mode(5).reply
+
+
+def test_led_colors_parse_as_abgr():
+    state = p.GS5State()
+    state.apply(*p.parse(h("6a3a02002e05")))
+    state.apply(*p.parse(h("6a3a03002a0504")))
+    state.apply(
+        *p.parse(h("6a3a20002c050101ff0000ffffff00ffffff0000ffffa000ffffff00ff00ff00ff00ffff"))
+    )
+    state.apply(*p.parse(h("6a3a05002c0503a00f")))  # speed doesn't touch colours
+    assert p.LED_MODES[state.led_mode] == "wave"
+    assert state.led_colors == [
+        (255, 0, 0),
+        (255, 0, 255),
+        (0, 0, 255),
+        (0, 160, 255),
+        (0, 255, 255),
+        (0, 255, 0),
+        (255, 255, 0),
+    ]

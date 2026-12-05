@@ -11,6 +11,7 @@ from bleak.exc import BleakError
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from .protocol import (
+    LED_COLOR_MODES,
     NOTIFY_UUID,
     STATE_QUERIES,
     WRITE_UUID,
@@ -20,6 +21,8 @@ from .protocol import (
     ProtocolError,
     ReplyKey,
     Request,
+    get_led_colors,
+    get_led_preset_mode,
     parse,
     reply_key,
 )
@@ -27,6 +30,7 @@ from .protocol import (
 _LOGGER = logging.getLogger(__name__)
 
 REPLY_TIMEOUT = 5.0
+OPTIONAL_REPLY_TIMEOUT = 1.5
 # A proxy has only a few connection slots, so don't sit on one between polls.
 IDLE_DISCONNECT = 30.0
 
@@ -54,14 +58,21 @@ class GS5Device:
         self._state_callback = callback
 
     async def refresh(self) -> None:
-        await self.execute(*STATE_QUERIES)
+        await self.execute(*STATE_QUERIES, read_led_preset=True)
 
-    async def execute(self, *requests: Request) -> None:
-        """Send requests in order, waiting for each reply, then report state once."""
+    async def execute(self, *requests: Request, read_led_preset: bool = False) -> None:
+        """Send requests in order, waiting for each reply, then report state once.
+
+        With read_led_preset, finish by reading the active preset's mode and colours.
+        """
         self._quiet = True
         try:
             for request in requests:
                 await self._request(request)
+            if read_led_preset and (preset := self.state.led_preset):
+                await self._request(get_led_preset_mode(preset))
+                if self.state.led_mode in LED_COLOR_MODES:
+                    await self._request(get_led_colors(preset))
         finally:
             self._quiet = False
         self._notify_state()
@@ -74,14 +85,24 @@ class GS5Device:
             if client and client.is_connected:
                 await client.disconnect()
 
-    async def _request(self, request: Request) -> bytes:
+    async def _request(self, request: Request) -> bytes | None:
+        try:
+            return await self._send(request)
+        except TimeoutError:
+            if request.optional:
+                _LOGGER.debug("No reply to optional %s", request.data.hex(" "))
+                return None
+            raise
+
+    async def _send(self, request: Request) -> bytes:
         async with self._request_lock:
             client = await self._ensure_connected()
             future = asyncio.get_running_loop().create_future()
             self._pending[request.reply] = future
             try:
                 await client.write_gatt_char(WRITE_UUID, request.data, response=False)
-                async with asyncio.timeout(REPLY_TIMEOUT):
+                timeout = OPTIONAL_REPLY_TIMEOUT if request.optional else REPLY_TIMEOUT
+                async with asyncio.timeout(timeout):
                     payload = await future
             finally:
                 self._pending.pop(request.reply, None)

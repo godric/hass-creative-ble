@@ -60,19 +60,26 @@ LED (0x2000), Super Wide (0x4000), output target (0x20000), display brightness (
 | `6A 3A 01 00 2E` | get preset | `2E <1–6>` |
 | `6A 3A 02 00 2D <1–6>` | select preset | ACK, then pushes the preset's mode and parameters |
 | `6A 3A 02 00 2A <preset>` | get preset mode | `2A <preset> <mode>` |
-| `6A 3A 03 00 29 <preset> <mode>` | set preset mode | ACK (not tried) |
-| `6A 3A <len> 00 2B <preset> <type> <data>` | set mode parameter | ACK (not tried) |
+| `6A 3A 03 00 29 <preset> <mode>` | set preset mode | ACK; resets the preset's parameters to the mode's defaults ✅ |
+| `6A 3A <len> 00 2B <preset> <type> <data>` | set mode parameter | ACK ✅ (colours, speed, direction) |
 | `6A 3A <len> 00 2C <preset> <type>` | get mode parameter | `2C <preset> <type> <data>` |
 
 - Modes: 1 colour cycle, 3 static, 4 wave, 7 morph, 8 aurora, 9 glowing, 10 peak meter,
   11 chasers.
 - Parameter types:
-  - 1: colours, `01 <count> [A B G R]…` (seen: `01 01 ff e5 e5 00`)
+  - 1: colours, `01 [A B G R]…`. The app always sends the leading `01`; it isn't a count.
+    The count depends on the mode: chasers 1, peak meter 5, glowing/wave/static 7 (static
+    has one per zone of the bar). Colour cycle and aurora have none, and the bar doesn't
+    answer a colour read for them.
+  - 2: a second colour list, same layout (not seen on the GS5)
   - 3: speed in ms, u16 (seen 4000)
   - 4: direction `<dir> <bounce>`
   - 5: gradient
   - 9: beat reaction
-- Preset 1 on the test bar was chasers, preset 2 aurora.
+- Example, preset 1 static and solid red: `6A 3A 03 00 29 01 03`, then
+  `6A 3A 20 00 2B 01 01 01` + `FF 00 00 FF` × 7 ✅.
+- Factory presets on the test bar: 1 chasers (cyan), 2 aurora, 3 peak meter, 4 glowing,
+  5 wave (rainbow), 6 colour cycle.
 
 ### Super Wide: `4A` ✅
 

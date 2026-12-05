@@ -87,6 +87,7 @@ OUTPUTS = {
     0x200: "auracast",
 }
 
+LED_STATIC = 3
 LED_MODES = {
     1: "color_cycle",
     3: "static",
@@ -97,6 +98,19 @@ LED_MODES = {
     10: "peak_meter",
     11: "chasers",
 }
+# Modes whose look comes from a colour list; colour cycle and aurora use a fixed palette.
+LED_COLOR_MODES = {3, 4, 7, 9, 10, 11}
+# Colour slots per preset in static mode, one per zone of the bar.
+LED_STATIC_SLOTS = 7
+
+
+class LedParam(IntEnum):
+    COLORS = 1
+    SPEED = 3
+    DIRECTION = 4
+
+
+RGB = tuple[int, int, int]
 
 
 class ProtocolError(Exception):
@@ -140,6 +154,10 @@ def reply_key(cmd: int, payload: bytes) -> ReplyKey:
         return (Cmd.ACK, payload[0], payload[2])
     if cmd == Cmd.FEATURES or not payload:
         return (cmd,)
+    if cmd == Cmd.LED and payload[0] == Led.GET_PARAM and len(payload) >= 3:
+        return (cmd, Led.GET_PARAM, payload[1], payload[2])  # per preset and parameter
+    if cmd == Cmd.LED and payload[0] == Led.GET_PRESET_MODE and len(payload) >= 2:
+        return (cmd, Led.GET_PRESET_MODE, payload[1])
     return (cmd, payload[0])
 
 
@@ -147,6 +165,9 @@ def reply_key(cmd: int, payload: bytes) -> ReplyKey:
 class Request:
     data: bytes
     reply: ReplyKey
+    # The bar stays silent instead of NAKing some reads (e.g. colours of a mode without
+    # any), so a timeout on an optional request isn't an error.
+    optional: bool = False
 
     @property
     def is_set(self) -> bool:
@@ -156,7 +177,8 @@ class Request:
 def _get(cmd: int, sub: int | None = None, extra: bytes = b"") -> Request:
     if sub is None:
         return Request(frame(cmd), (cmd,))
-    return Request(frame(cmd, bytes([sub]) + extra), (cmd, sub))
+    data = frame(cmd, bytes([sub]) + extra)
+    return Request(data, reply_key(*parse(data)))
 
 
 def _set(cmd: int, sub: int, value: bytes) -> Request:
@@ -173,6 +195,24 @@ def get_led(sub: Led) -> Request:
 
 def get_led_preset_mode(preset: int) -> Request:
     return _get(Cmd.LED, Led.GET_PRESET_MODE, bytes([preset]))
+
+
+def set_led_preset_mode(preset: int, mode: int) -> Request:
+    """Changing the mode resets the preset's colours to that mode's defaults."""
+    return _set(Cmd.LED, Led.SET_PRESET_MODE, bytes([preset, mode]))
+
+
+def get_led_colors(preset: int) -> Request:
+    request = _get(Cmd.LED, Led.GET_PARAM, bytes([preset, LedParam.COLORS]))
+    return Request(request.data, request.reply, optional=True)
+
+
+def set_led_colors(preset: int, colors: list[RGB]) -> Request:
+    """`2B <preset> 01 01 [A B G R]...`; the app always sends 01 before the list."""
+    data = bytes([preset, LedParam.COLORS, 0x01])
+    for r, g, b in colors:
+        data += bytes([0xFF, b, g, r])
+    return _set(Cmd.LED, Led.SET_PARAM, data)
 
 
 def set_led_on(on: bool) -> Request:
@@ -238,6 +278,7 @@ class GS5State:
     led_preset: int | None = None
     led_preset_count: int | None = None
     led_preset_modes: dict[int, int] = field(default_factory=dict)
+    led_preset_colors: dict[int, list[RGB]] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -246,6 +287,14 @@ class GS5State:
 
     def has(self, feature: Feature) -> bool:
         return self.features is not None and bool(self.features & feature)
+
+    @property
+    def led_mode(self) -> int | None:
+        return self.led_preset_modes.get(self.led_preset or 0)
+
+    @property
+    def led_colors(self) -> list[RGB]:
+        return self.led_preset_colors.get(self.led_preset or 0, [])
 
     def apply(self, cmd: int, payload: bytes) -> bool:
         """Update from a reply or an unsolicited notification. True if anything changed."""
@@ -271,6 +320,11 @@ class GS5State:
                 self.led_preset = p[1]
             elif sub == Led.GET_PRESET_MODE:
                 self.led_preset_modes[p[1]] = p[2]
+            elif sub == Led.GET_PARAM and p[2] == LedParam.COLORS:
+                # `2C <preset> 01 01 [A B G R]...`
+                self.led_preset_colors[p[1]] = [
+                    (p[i + 3], p[i + 2], p[i + 1]) for i in range(4, len(p) - 3, 4)
+                ]
         elif cmd == Cmd.SUPER_WIDE:
             sub = p[0]
             if sub == SuperWide.GET_ON:

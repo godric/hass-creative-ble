@@ -44,9 +44,9 @@ class GS5Coordinator(DataUpdateCoordinator[GS5State]):
             raise UpdateFailed(f"Can't reach the GS5: {err}") from err
         return self.device.state
 
-    async def async_execute(self, *requests: Request) -> None:
+    async def async_execute(self, *requests: Request, read_led_preset: bool = False) -> None:
         """Run commands from an entity, surfacing failures in the UI."""
         try:
-            await self.device.execute(*requests)
+            await self.device.execute(*requests, read_led_preset=read_led_preset)
         except ERRORS as err:
             raise HomeAssistantError(f"GS5 command failed: {err}") from err

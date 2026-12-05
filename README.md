@@ -8,14 +8,20 @@ supported by Creative.
 
 | Entity | What it does |
 |---|---|
-| Light: Lighting | RGB lighting on/off, brightness, and the bar's six stored presets as effects |
+| Light: Lighting | RGB lighting on/off, brightness, colour, and the bar's six stored presets as effects |
+| Select: Lighting mode | The active preset's animation: static, wave, chasers, glowing, peak meter, morph, aurora, colour cycle |
 | Switch: Super Wide | Super Wide on/off |
 | Select: Super Wide mode | Near field / far field (selecting one also turns Super Wide on) |
 | Select: Output | Speakers / headphones |
 | Switch: Display | The front display on/off |
 
+Lighting changes apply to the active preset and are saved in it, like in the Creative app.
+Picking a colour paints all of the preset's colour slots; if its mode has a fixed palette
+(colour cycle, aurora), the preset switches to static first. Changing the mode resets the
+preset's colours to that mode's defaults.
+
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
-switching, power, and editing preset colours.
+switching, power, per-zone colours, and animation speed.
 
 ## Requirements
 

@@ -4,7 +4,9 @@
     "step": {
       "user": {
         "description": "Pick the soundbar to set up.",
-        "data": { "address": "Device" }
+        "data": {
+          "address": "Device"
+        }
       },
       "bluetooth_confirm": {
         "description": "Set up the {name}?"
@@ -17,16 +19,25 @@
   },
   "entity": {
     "light": {
-      "lighting": { "name": "Lighting" }
+      "lighting": {
+        "name": "Lighting"
+      }
     },
     "switch": {
-      "super_wide": { "name": "Super Wide" },
-      "display": { "name": "Display" }
+      "super_wide": {
+        "name": "Super Wide"
+      },
+      "display": {
+        "name": "Display"
+      }
     },
     "select": {
       "super_wide_mode": {
         "name": "Super Wide mode",
-        "state": { "near_field": "Near field", "far_field": "Far field" }
+        "state": {
+          "near_field": "Near field",
+          "far_field": "Far field"
+        }
       },
       "output": {
         "name": "Output",
@@ -39,6 +50,19 @@
           "usb_host": "USB",
           "spdif": "S/PDIF",
           "auracast": "Auracast"
+        }
+      },
+      "lighting_mode": {
+        "name": "Lighting mode",
+        "state": {
+          "color_cycle": "Colour cycle",
+          "static": "Static",
+          "wave": "Wave",
+          "morph": "Morph",
+          "aurora": "Aurora",
+          "glowing": "Glowing",
+          "peak_meter": "Peak meter",
+          "chasers": "Chasers"
         }
       }
     }
