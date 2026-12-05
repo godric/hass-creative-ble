@@ -73,10 +73,7 @@ class GS5LightingMode(GS5Entity, SelectEntity):
         if not (preset := self.state_data.led_preset):
             return
         mode = next(k for k, v in p.LED_MODES.items() if v == option)
-        # The bar resets the preset's colours to the new mode's defaults.
-        await self.coordinator.async_execute(
-            p.set_led_preset_mode(preset, mode), read_led_preset=True
-        )
+        await self.coordinator.async_set_led_mode(preset, mode)
 
 
 class GS5AnimationDirection(GS5Entity, SelectEntity):

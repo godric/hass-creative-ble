@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Coroutine
+from typing import Any
 
 from bleak.exc import BleakError
 from homeassistant.config_entries import ConfigEntry
@@ -46,7 +48,13 @@ class GS5Coordinator(DataUpdateCoordinator[GS5State]):
 
     async def async_execute(self, *requests: Request, read_led_preset: bool = False) -> None:
         """Run commands from an entity, surfacing failures in the UI."""
+        await self._run(self.device.execute(*requests, read_led_preset=read_led_preset))
+
+    async def async_set_led_mode(self, preset: int, mode: int) -> None:
+        await self._run(self.device.set_led_mode(preset, mode))
+
+    async def _run(self, call: Coroutine[Any, Any, None]) -> None:
         try:
-            await self.device.execute(*requests, read_led_preset=read_led_preset)
+            await call
         except ERRORS as err:
             raise HomeAssistantError(f"GS5 command failed: {err}") from err

@@ -153,3 +153,18 @@ def test_param_queries_follow_the_mode():
     assert params(3) == [1]  # static: colours only
     assert params(10) == [1]  # peak meter
     assert params(8) == [3]  # aurora: speed only
+
+
+def test_fit_colors_repeats_or_trims():
+    red, green = (255, 0, 0), (0, 255, 0)
+    assert p.fit_colors([red], 7) == [red] * 7  # chasers -> static
+    assert p.fit_colors([red, green] * 4, 5) == [red, green, red, green, red]
+    assert p.fit_colors([], 7) == []
+
+
+def test_colors_are_remembered_across_modes_without_any():
+    state = p.GS5State()
+    state.apply(*p.parse(h("6a3a08002c010101ff0000ff")))
+    state.forget_led_params(1)  # e.g. switched to aurora, which has no colours
+    state.apply(*p.parse(h("6a3a04002c010101")))  # an empty colour list doesn't erase it
+    assert state.led_remembered_colors[1] == [(255, 0, 0)]

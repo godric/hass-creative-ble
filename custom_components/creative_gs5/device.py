@@ -20,10 +20,15 @@ from .protocol import (
     ProtocolError,
     ReplyKey,
     Request,
+    fit_colors,
     get_led_preset_mode,
     led_preset_param_queries,
     parse,
     reply_key,
+    set_led_colors,
+    set_led_direction,
+    set_led_preset_mode,
+    set_led_speed,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,6 +81,31 @@ class GS5Device:
         finally:
             self._quiet = False
         self._notify_state()
+
+    async def set_led_mode(self, preset: int, mode: int) -> None:
+        """Change a preset's mode, keeping its colours, speed and direction.
+
+        The bar resets a preset's parameters to the new mode's defaults; this writes the
+        previous ones back where the new mode has them, fitting colours to its slot count.
+        """
+        state = self.state
+        if preset == state.led_preset:
+            await self.execute(read_led_preset=True)  # don't restore stale values
+        colors = state.led_remembered_colors.get(preset, [])
+        speed = state.led_preset_speeds.get(preset)
+        direction = state.led_preset_directions.get(preset)
+
+        await self.execute(set_led_preset_mode(preset, mode), read_led_preset=True)
+
+        restore = []
+        if colors and (slots := len(state.led_preset_colors.get(preset, []))):
+            restore.append(set_led_colors(preset, fit_colors(colors, slots)))
+        if speed is not None and state.led_preset_speeds.get(preset) not in (None, speed):
+            restore.append(set_led_speed(preset, speed))
+        if direction and state.led_preset_directions.get(preset) not in (None, direction):
+            restore.append(set_led_direction(preset, direction))
+        if restore:
+            await self.execute(*restore, read_led_preset=True)
 
     async def disconnect(self) -> None:
         self._cancel_idle_timer()

@@ -8,7 +8,7 @@ supported by Creative.
 
 | Entity | What it does |
 |---|---|
-| Light: Lighting | RGB lighting on/off, brightness, colour, and the bar's six stored presets as effects |
+| Light: Lighting | RGB lighting on/off, overall brightness, one colour for the whole bar, and the six stored presets as effects |
 | Select: Lighting mode | The active preset's animation: static, wave, chasers, glowing, peak meter, morph, aurora, colour cycle |
 | Light: Colour 1–7 | Each colour of the active preset: the bar's 7 segments in static mode, the animation's palette otherwise |
 | Number: Animation speed | 1 (slowest, 6 s per cycle) to 7 (fastest, 0.25 s), for modes that animate |
@@ -23,7 +23,12 @@ Picking a colour on *Lighting* paints all of the preset's colour slots; if its m
 palette (colour cycle, aurora), the preset switches to static first. *Colour N* changes one
 slot; turning it off paints it black. Slots the mode doesn't have (chasers has 1, peak meter 5,
 colour cycle and aurora none) show as unavailable, as do speed and direction for modes without
-them. Changing the mode resets the preset's colours to that mode's defaults.
+them.
+
+The bar resets a preset's colours, speed and direction when its mode changes; the integration
+writes them back afterwards, repeating colours to fill the new mode's slots. It also remembers
+colours through modes that have none (static → aurora → static keeps them), until Home
+Assistant restarts.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.

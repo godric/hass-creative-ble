@@ -239,6 +239,11 @@ def set_led_direction(preset: int, direction: str) -> Request:
     )
 
 
+def fit_colors(colors: list[RGB], slots: int) -> list[RGB]:
+    """Repeat or trim colours to fill a mode's slots (chasers 1, peak meter 5, static 7)."""
+    return [colors[i % len(colors)] for i in range(slots)] if colors else []
+
+
 def led_preset_param_queries(preset: int, mode: int | None) -> list[Request]:
     """Reads for the parameters the preset's mode has."""
     params = (
@@ -323,6 +328,9 @@ class GS5State:
     led_preset_colors: dict[int, list[RGB]] = field(default_factory=dict)
     led_preset_speeds: dict[int, int] = field(default_factory=dict)
     led_preset_directions: dict[int, str] = field(default_factory=dict)
+    # Last colours seen per preset, kept across modes without colours (aurora, colour cycle)
+    # so they can be put back. Only lives as long as this object.
+    led_remembered_colors: dict[int, list[RGB]] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -398,9 +406,10 @@ class GS5State:
     def _apply_led_param(self, preset: int, param: int, data: bytes) -> None:
         """`2C <preset> <param> <data>`."""
         if param == LedParam.COLORS:  # `01 [A B G R]...`
-            self.led_preset_colors[preset] = [
-                (data[i + 3], data[i + 2], data[i + 1]) for i in range(1, len(data) - 3, 4)
-            ]
+            colors = [(data[i + 3], data[i + 2], data[i + 1]) for i in range(1, len(data) - 3, 4)]
+            self.led_preset_colors[preset] = colors
+            if colors:
+                self.led_remembered_colors[preset] = colors
         elif param == LedParam.SPEED:
             (self.led_preset_speeds[preset],) = struct.unpack_from("<H", data)
         elif param == LedParam.DIRECTION:
