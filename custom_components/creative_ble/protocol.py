@@ -229,7 +229,7 @@ def get_led_preset_mode(preset: int) -> Request:
 
 
 def set_led_preset_mode(preset: int, mode: int) -> Request:
-    """Changing the mode resets the preset's colours to that mode's defaults."""
+    """Changing the mode resets the preset's parameters to that mode's defaults."""
     return _set(Cmd.LED, Led.SET_PRESET_MODE, bytes([preset, mode]))
 
 
@@ -259,11 +259,6 @@ def set_led_direction(preset: int, direction: str) -> Request:
     return _set(
         Cmd.LED, Led.SET_PARAM, bytes([preset, LedParam.DIRECTION, *LED_DIRECTIONS[direction]])
     )
-
-
-def fit_colors(colors: list[RGB], slots: int) -> list[RGB]:
-    """Repeat or trim colours to fill a mode's slots (chasers 1, peak meter 5, static 7)."""
-    return [colors[i % len(colors)] for i in range(slots)] if colors else []
 
 
 def led_preset_param_queries(preset: int, mode: int | None) -> list[Request]:
@@ -365,15 +360,6 @@ class CreativeState:
     led_preset_colors: dict[int, list[RGB]] = field(default_factory=dict)
     led_preset_speeds: dict[int, int] = field(default_factory=dict)
     led_preset_directions: dict[int, str] = field(default_factory=dict)
-    # Last values seen per preset, kept across modes that lack them (aurora has no colours,
-    # static no speed) so they can be put back. Only live as long as this object.
-    led_remembered_colors: dict[int, list[RGB]] = field(default_factory=dict)
-    led_remembered_speeds: dict[int, int] = field(default_factory=dict)
-    led_remembered_directions: dict[int, str] = field(default_factory=dict)
-    # What each mode has, learned from reading presets: its parameters and colour slot count.
-    # Lets a mode change send everything at once instead of reading the defaults first.
-    led_mode_params: dict[int, set[int]] = field(default_factory=dict)
-    led_mode_slots: dict[int, int] = field(default_factory=dict)
     super_wide_on: bool | None = None
     super_wide_mode: int | None = None
     output: int | None = None
@@ -398,20 +384,6 @@ class CreativeState:
     @property
     def led_direction(self) -> str | None:
         return self.led_preset_directions.get(self.led_preset or 0)
-
-    def learn_led_mode(self, preset: int) -> None:
-        """Record what the preset's mode has, from a complete read of its parameters."""
-        if (mode := self.led_preset_modes.get(preset)) is None:
-            return
-        params = set()
-        if colors := self.led_preset_colors.get(preset):
-            params.add(LedParam.COLORS)
-            self.led_mode_slots[mode] = len(colors)
-        if preset in self.led_preset_speeds:
-            params.add(LedParam.SPEED)
-        if preset in self.led_preset_directions:
-            params.add(LedParam.DIRECTION)
-        self.led_mode_params[mode] = params
 
     def forget_led_params(self, preset: int) -> None:
         """Drop a preset's parameters before re-reading them: a new mode may lack some."""
@@ -465,13 +437,10 @@ class CreativeState:
         if param == LedParam.COLORS:  # `01 [A B G R]...`
             colors = [(data[i + 3], data[i + 2], data[i + 1]) for i in range(1, len(data) - 3, 4)]
             self.led_preset_colors[preset] = colors
-            if colors:
-                self.led_remembered_colors[preset] = colors
         elif param == LedParam.SPEED:
             (speed,) = struct.unpack_from("<H", data)
-            self.led_preset_speeds[preset] = self.led_remembered_speeds[preset] = speed
+            self.led_preset_speeds[preset] = speed
         elif param == LedParam.DIRECTION:
             code, bounce = data[0], data[1]
             direction = "bounce" if bounce else "right_to_left" if code == 2 else "left_to_right"
             self.led_preset_directions[preset] = direction
-            self.led_remembered_directions[preset] = direction

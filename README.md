@@ -40,15 +40,8 @@ is very welcome.
 - *Colour N* changes one slot; turning it off paints it black. Slots the animation doesn't have
   show as unavailable (on the GS5: chasers has 1, peak meter 5, colour cycle and aurora
   none), and so do speed and direction for animations without them.
-- Devices reset a preset's colours, speed and direction, and the brightness, when its animation changes. The
-  integration writes them back afterwards, repeating colours to fill the new animation's
-  slots, and remembers values through animations that lack them (static → aurora → static
-  keeps the colours, wave → static → wave the speed and direction) until Home Assistant
-  restarts. Home Assistant only sees the end result, not the device's defaults in between.
-- The device itself always shows the new animation's default colours for an instant. To keep
-  that short, the integration reads every preset once at startup to learn what each animation
-  has, then sends the change and the values together; an animation it hasn't seen yet takes
-  one slower switch, which teaches it.
+- Changing the animation loads that animation's default colours, speed and direction, like
+  in the Creative app. Devices also reset the brightness then; the integration writes it back.
 
 Not supported: volume and mute (the GS5 ignores Creative's mixer commands over BLE), input
 switching, power, and the beat-reaction settings.

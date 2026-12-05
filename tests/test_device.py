@@ -109,20 +109,23 @@ def run(device, coro):
     asyncio.run(wrapped())
 
 
-def test_mode_change_keeps_colours_and_reports_once():
+def test_mode_change_takes_the_modes_defaults_and_reports_once():
     device, bar, updates = make_device()
     run(device, device.set_led_mode(1, 3))  # chasers -> static
     assert bar.mode == 3
-    assert bar.params[1] == [CYAN] * 7  # the one colour, fitted to static's 7 slots
-    # HA only ever sees the end result, never the bar's red defaults in between.
-    assert updates == [[CYAN] * 7]
+    # Like the Creative app: nothing is written back, so there's no second colour change.
+    assert p.Led.SET_PARAM not in bar.writes
+    assert updates == [DEFAULTS[3][1]]
 
 
-def test_speed_and_direction_survive_a_mode_without_them():
+def test_mode_change_keeps_the_brightness():
     device, bar, _ = make_device()
     run(device, device.set_led_mode(1, 3))
-    run(device, device.set_led_mode(1, 11))  # static -> chasers
-    assert bar.params == {1: [CYAN], 3: 4000, 4: (1, 1)}
+    assert bar.brightness == 120  # the bar reset it to 175
+    assert device.state.led_brightness == 120
+    # Written right after the mode change, so the reset barely shows.
+    mode_change = bar.writes.index(p.Led.SET_PRESET_MODE)
+    assert bar.writes[mode_change + 1] == p.Led.SET_BRIGHTNESS
 
 
 def test_painting_a_mode_without_colours_reports_once():
@@ -132,36 +135,6 @@ def test_painting_a_mode_without_colours_reports_once():
     assert bar.mode == 3
     assert bar.params[1] == [(0, 0, 255)] * 7
     assert updates == [[(0, 0, 255)] * 7]
-
-
-def test_known_mode_is_changed_without_reading_its_defaults_first():
-    device, bar, _ = make_device()
-    run(device, device.set_led_mode(1, 3))  # first time: static is learned on the way
-    run(device, device.set_led_mode(1, 11))  # chasers was learned by the initial read
-    bar.writes.clear()
-    run(device, device.set_led_mode(1, 3))  # static is known now
-    first_write = bar.writes.index(p.Led.SET_PRESET_MODE)
-    # The colours follow the mode change directly, so the defaults barely show.
-    assert bar.writes[first_write + 1] == p.Led.SET_PARAM
-    assert bar.params[1] == [CYAN] * 7
-    assert device.state.led_mode_slots == {3: 7, 11: 1}
-
-
-def test_unknown_mode_is_learned_on_the_way():
-    device, bar, _ = make_device()
-    run(device, device.set_led_mode(1, 3))
-    after_mode = bar.writes[bar.writes.index(p.Led.SET_PRESET_MODE) + 1]
-    assert after_mode == p.Led.GET_PRESET_MODE  # read first, since static's slots weren't known
-    assert device.state.led_mode_params[3] == {p.LedParam.COLORS}
-
-
-def test_mode_changes_keep_the_brightness():
-    device, bar, _ = make_device()
-    run(device, device.set_led_mode(1, 3))  # slow path, learning static
-    assert bar.brightness == 120
-    run(device, device.set_led_mode(1, 11))  # fast path
-    assert bar.brightness == 120
-    assert device.state.led_brightness == 120
 
 
 def test_refresh_leaves_reporting_to_its_caller():
@@ -195,9 +168,8 @@ def test_operations_dont_interleave():
 
     run(device, both())
     # The poll's reads all come after the mode change's last write.
-    last_set = max(i for i, sub in enumerate(bar.writes) if sub == p.Led.SET_PARAM)
+    last_set = max(i for i, sub in enumerate(bar.writes) if sub == p.Led.SET_BRIGHTNESS)
     assert p.Led.SUPPORT not in bar.writes[:last_set]
-    assert device.state.led_mode_params[3] == {p.LedParam.COLORS}
 
 
 def test_idle_disconnect_is_dropped_when_something_ran_since():
