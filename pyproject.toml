@@ -16,7 +16,7 @@ dev = [
   "pillow>=11.0",
   "pytest>=8.2.0",
   "pytest-homeassistant-custom-component>=0.13.316",
-  "ruff>=0.6.0",
+  "ruff>=0.17.7",
 ]
 
 [tool.uv]
